@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Zap, Save, Plus, Eye, EyeOff, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Zap, Plus, Eye, EyeOff, CheckCircle2, AlertCircle } from 'lucide-react';
 import { settingsApi } from '../api/client';
 import { TagChipInput } from '../components/common/TagChipInput';
 import { Button } from '../components/ui/Button';
@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card'
 import { Field, Input, Select } from '../components/ui/Input';
 import { Switch } from '../components/ui/Switch';
 import { Badge } from '../components/ui/Badge';
+import { StickyPageHeader } from '../components/layout/StickyPageHeader';
 import { useToast } from '../components/ui/toastContext';
 
 const CLOUD_PRESETS = {
@@ -50,6 +51,7 @@ export function SettingsPage({ refreshAll }) {
   const [showCloudSecret, setShowCloudSecret] = useState(false);
 
   const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [testingOllama, setTestingOllama] = useState(false);
   const [testingCloud, setTestingCloud] = useState(false);
   const [testBanner, setTestBanner] = useState(null);
@@ -86,6 +88,11 @@ export function SettingsPage({ refreshAll }) {
     );
   }
 
+  const updateForm = (patch) => {
+    setDirty(true);
+    setForm((prev) => ({ ...prev, ...patch }));
+  };
+
   const persistForm = async (formOverride = form, clearSecrets = true) => {
     const dailyApplyCap = formOverride.dailyApplyCap === '' ? 25 : Number(formOverride.dailyApplyCap);
     const minDelaySeconds = formOverride.minDelaySeconds === '' ? 15 : Number(formOverride.minDelaySeconds);
@@ -110,6 +117,7 @@ export function SettingsPage({ refreshAll }) {
       cloudAiPassword: cloudPassInput,
     });
     setForm(saved);
+    setDirty(false);
     if (clearSecrets) {
       setCloudKeyInput('');
       setCloudPassInput('');
@@ -147,8 +155,7 @@ export function SettingsPage({ refreshAll }) {
   const handlePresetChange = (preset) => {
     const p = CLOUD_PRESETS[preset];
     setTestBanner(null);
-    setForm({
-      ...form,
+    updateForm({
       cloudAiPreset: preset,
       cloudAiBaseUrl: p ? p.baseUrl : form.cloudAiBaseUrl,
       cloudAiModel: p ? p.model : form.cloudAiModel,
@@ -156,13 +163,13 @@ export function SettingsPage({ refreshAll }) {
   };
 
   const handleCloudKeyChange = (rawVal) => {
+    setDirty(true);
     setCloudKeyInput(rawVal);
     const clean = sanitizeApiKey(rawVal);
     const detected = detectPresetFromKey(clean);
     if (detected && form.cloudAiPreset === 'OpenAI / ChatGPT' && detected !== form.cloudAiPreset) {
       const p = CLOUD_PRESETS[detected];
-      setForm({
-        ...form,
+      updateForm({
         cloudAiPreset: detected,
         cloudAiBaseUrl: p.baseUrl,
         cloudAiModel: p.model,
@@ -211,14 +218,13 @@ export function SettingsPage({ refreshAll }) {
   const handleAddLocation = () => {
     const locStr = `${city}, ${stateName}, ${country}`;
     if (!form.preferredLocations.includes(locStr)) {
-      setForm({ ...form, preferredLocations: [...form.preferredLocations, locStr] });
+      updateForm({ preferredLocations: [...form.preferredLocations, locStr] });
     }
   };
 
   const togglePlatform = (plat) => {
     const exists = form.targetPlatforms.includes(plat);
-    setForm({
-      ...form,
+    updateForm({
       targetPlatforms: exists
         ? form.targetPlatforms.filter((p) => p !== plat)
         : [...form.targetPlatforms, plat],
@@ -227,12 +233,12 @@ export function SettingsPage({ refreshAll }) {
 
   const updateIntField = (field, rawValue) => {
     if (rawValue === '') {
-      setForm({ ...form, [field]: '' });
+      updateForm({ [field]: '' });
       return;
     }
     const parsed = Number.parseInt(rawValue, 10);
     if (!Number.isNaN(parsed)) {
-      setForm({ ...form, [field]: parsed });
+      updateForm({ [field]: parsed });
     }
   };
 
@@ -285,13 +291,7 @@ export function SettingsPage({ refreshAll }) {
 
   return (
     <form onSubmit={handleSave} className="space-y-5 max-w-5xl">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold tracking-tight text-zinc-50">AI &amp; Preferences</h1>
-        <Button type="submit" loading={saving}>
-          <Save className="w-3.5 h-3.5" />
-          Save Changes
-        </Button>
-      </div>
+      <StickyPageHeader title="AI & Preferences" saveLabel="Save Changes" saving={saving} dirty={dirty} />
 
       <Card>
         <CardHeader>
@@ -308,7 +308,7 @@ export function SettingsPage({ refreshAll }) {
                 type="button"
                 onClick={() => {
                   setTestBanner(null);
-                  setForm({ ...form, aiProvider: opt.id });
+                  updateForm({ aiProvider: opt.id });
                 }}
                 className={`py-1.5 px-3 rounded-sm text-xs font-medium transition-colors cursor-pointer ${
                   form.aiProvider === opt.id
@@ -328,7 +328,7 @@ export function SettingsPage({ refreshAll }) {
                   <Input
                     type="text"
                     value={form.ollamaBaseUrl || ''}
-                    onChange={(e) => setForm({ ...form, ollamaBaseUrl: e.target.value })}
+                    onChange={(e) => updateForm({ ollamaBaseUrl: e.target.value })}
                     placeholder="http://127.0.0.1:11434"
                   />
                 </Field>
@@ -337,7 +337,7 @@ export function SettingsPage({ refreshAll }) {
                   <Input
                     type="text"
                     value={form.ollamaModel || ''}
-                    onChange={(e) => setForm({ ...form, ollamaModel: e.target.value })}
+                    onChange={(e) => updateForm({ ollamaModel: e.target.value })}
                     placeholder="qwen2.5-coder:7b"
                   />
                 </Field>
@@ -366,14 +366,14 @@ export function SettingsPage({ refreshAll }) {
                   <Input
                     type="text"
                     value={form.cloudAiBaseUrl || ''}
-                    onChange={(e) => setForm({ ...form, cloudAiBaseUrl: e.target.value })}
+                    onChange={(e) => updateForm({ cloudAiBaseUrl: e.target.value })}
                   />
                 </Field>
                 <Field label="Model ID">
                   <Input
                     type="text"
                     value={form.cloudAiModel || ''}
-                    onChange={(e) => setForm({ ...form, cloudAiModel: e.target.value })}
+                    onChange={(e) => updateForm({ cloudAiModel: e.target.value })}
                   />
                 </Field>
               </div>
@@ -386,7 +386,7 @@ export function SettingsPage({ refreshAll }) {
                   <button
                     key={auth.id}
                     type="button"
-                    onClick={() => setForm({ ...form, cloudAiAuthType: auth.id })}
+                    onClick={() => updateForm({ cloudAiAuthType: auth.id })}
                     className={`py-1.5 px-3 rounded-sm text-xs font-medium transition-colors cursor-pointer ${
                       form.cloudAiAuthType === auth.id
                         ? 'bg-zinc-800 text-zinc-50'
@@ -431,7 +431,7 @@ export function SettingsPage({ refreshAll }) {
                     <Input
                       type="text"
                       value={form.cloudAiUsername || ''}
-                      onChange={(e) => setForm({ ...form, cloudAiUsername: e.target.value })}
+                      onChange={(e) => updateForm({ cloudAiUsername: e.target.value })}
                     />
                   </Field>
                   <Field
@@ -445,7 +445,10 @@ export function SettingsPage({ refreshAll }) {
                     <Input
                       type={showCloudSecret ? 'text' : 'password'}
                       value={cloudPassInput}
-                      onChange={(e) => setCloudPassInput(e.target.value)}
+                      onChange={(e) => {
+                        setDirty(true);
+                        setCloudPassInput(e.target.value);
+                      }}
                       placeholder={form.hasCloudPassword ? 'Leave blank to keep saved password...' : 'Password...'}
                     />
                   </Field>
@@ -486,13 +489,13 @@ export function SettingsPage({ refreshAll }) {
           <TagChipInput
             label="Target Queries"
             items={form.queries}
-            onChange={(queries) => setForm({ ...form, queries })}
+            onChange={(queries) => updateForm({ queries })}
             placeholder="e.g. Java Spring Boot Developer"
           />
           <TagChipInput
             label="Excluded Keywords"
             items={form.skipKeywords}
-            onChange={(skipKeywords) => setForm({ ...form, skipKeywords })}
+            onChange={(skipKeywords) => updateForm({ skipKeywords })}
             placeholder="e.g. Senior Staff, Unpaid, PHP"
           />
         </CardContent>
@@ -505,7 +508,7 @@ export function SettingsPage({ refreshAll }) {
         <CardContent className="space-y-4">
           <Select
             value={form.locationScope}
-            onChange={(e) => setForm({ ...form, locationScope: e.target.value })}
+            onChange={(e) => updateForm({ locationScope: e.target.value })}
             className="max-w-sm"
           >
             <option value="Entire Country">Entire Country</option>
@@ -570,7 +573,7 @@ export function SettingsPage({ refreshAll }) {
               <TagChipInput
                 label="Selected Locations"
                 items={form.preferredLocations}
-                onChange={(preferredLocations) => setForm({ ...form, preferredLocations })}
+                onChange={(preferredLocations) => updateForm({ preferredLocations })}
               />
             </div>
           )}
@@ -585,7 +588,7 @@ export function SettingsPage({ refreshAll }) {
           <div className="rounded-md border border-zinc-800 bg-zinc-950/60 p-3.5">
             <Switch
               checked={Boolean(form.safeMode)}
-              onChange={(checked) => setForm({ ...form, safeMode: checked })}
+              onChange={(checked) => updateForm({ safeMode: checked })}
               label="Account Safety Mode"
               description="Enforce daily cap and pacing delays"
             />
@@ -643,7 +646,7 @@ export function SettingsPage({ refreshAll }) {
             <Field label="Experience Level">
               <Select
                 value={form.experienceLevel}
-                onChange={(e) => setForm({ ...form, experienceLevel: e.target.value })}
+                onChange={(e) => updateForm({ experienceLevel: e.target.value })}
               >
                 {['All', 'Fresher', 'Mid', 'Senior'].map((o) => (
                   <option key={o}>{o}</option>
@@ -651,14 +654,14 @@ export function SettingsPage({ refreshAll }) {
               </Select>
             </Field>
             <Field label="Employment Type">
-              <Select value={form.jobType} onChange={(e) => setForm({ ...form, jobType: e.target.value })}>
+              <Select value={form.jobType} onChange={(e) => updateForm({ jobType: e.target.value })}>
                 {['All', 'Full-time', 'Internship', 'Contract'].map((o) => (
                   <option key={o}>{o}</option>
                 ))}
               </Select>
             </Field>
             <Field label="Workplace Mode">
-              <Select value={form.locationType} onChange={(e) => setForm({ ...form, locationType: e.target.value })}>
+              <Select value={form.locationType} onChange={(e) => updateForm({ locationType: e.target.value })}>
                 {['All', 'Remote', 'On-site', 'Hybrid'].map((o) => (
                   <option key={o}>{o}</option>
                 ))}
@@ -690,13 +693,6 @@ export function SettingsPage({ refreshAll }) {
           </div>
         </CardContent>
       </Card>
-
-      <div className="flex justify-end">
-        <Button type="submit" size="lg" loading={saving}>
-          <Save className="w-4 h-4" />
-          Save All Settings
-        </Button>
-      </div>
     </form>
   );
 }

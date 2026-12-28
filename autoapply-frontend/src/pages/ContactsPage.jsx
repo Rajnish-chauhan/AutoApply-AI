@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { MessageCircle, Copy, Mail, RefreshCw, Search, Phone, RotateCcw } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { MessageCircle, Copy, Mail, RefreshCw, Search, Phone, RotateCcw, Save } from 'lucide-react';
 import { contactsApi } from '../api/client';
+import { splitEmailSubjectAndBody } from '../utils/emailDraft';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
 import { Field, Input, Textarea } from '../components/ui/Input';
@@ -12,23 +14,34 @@ export function ContactsPage() {
   const [activeTab, setActiveTab] = useState('directory');
   const [contacts, setContacts] = useState([]);
   const [outreachLogs, setOutreachLogs] = useState([]);
+  const [drafts, setDrafts] = useState([]);
+  const [smtpStatus, setSmtpStatus] = useState({ configured: false, senderEmail: '' });
+
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState(null);
+  const [activeDraftId, setActiveDraftId] = useState(null);
   const [recipientEmail, setRecipientEmail] = useState('');
+  const [subject, setSubject] = useState('');
   const [pitch, setPitch] = useState('');
+
   const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
 
   const loadDirectory = async (query = search) => {
     setLoading(true);
     try {
-      const [contactList, logList] = await Promise.all([
+      const [contactList, logList, draftList, smtp] = await Promise.all([
         contactsApi.list(query),
         contactsApi.getOutreachLogs(),
+        contactsApi.getDrafts(),
+        contactsApi.getSmtpStatus(),
       ]);
       setContacts(contactList);
       setOutreachLogs(logList);
+      setDrafts(draftList);
+      setSmtpStatus(smtp);
     } catch (err) {
       toast.error('Failed to load contacts', err.message);
     } finally {
@@ -38,11 +51,18 @@ export function ContactsPage() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([contactsApi.list(''), contactsApi.getOutreachLogs()])
-      .then(([contactList, logList]) => {
+    Promise.all([
+      contactsApi.list(''),
+      contactsApi.getOutreachLogs(),
+      contactsApi.getDrafts(),
+      contactsApi.getSmtpStatus(),
+    ])
+      .then(([contactList, logList, draftList, smtp]) => {
         if (!active) return;
         setContacts(contactList);
         setOutreachLogs(logList);
+        setDrafts(draftList);
+        setSmtpStatus(smtp);
       })
       .catch(() => {});
     return () => {
@@ -57,10 +77,12 @@ export function ContactsPage() {
 
   const generatePitch = async (contact) => {
     setGenerating(true);
-    setPitch(`Drafting outreach pitch for ${contact.recruiterName || 'Hiring Manager'} at ${contact.company}...`);
+    setPitch(`Drafting outreach message for ${contact.recruiterName || 'Hiring Manager'} at ${contact.company}...`);
     try {
       const res = await contactsApi.generatePitch(contact.id);
-      setPitch(res.pitch || '');
+      const parsed = splitEmailSubjectAndBody(res.pitch || '', `Application for ${contact.role}`);
+      setSubject(parsed.subject);
+      setPitch(parsed.body);
     } catch (err) {
       toast.error('Could not draft pitch', err.response?.data?.detail || err.message);
       setPitch('');
@@ -71,14 +93,52 @@ export function ContactsPage() {
 
   const handleSelect = async (contact) => {
     setSelected(contact);
+    const saved = drafts.find((d) => d.contactId === contact.id);
+    if (saved) {
+      setActiveDraftId(saved.id);
+      setRecipientEmail(saved.recipientEmail || contact.email || '');
+      setSubject(saved.subject || `Application for ${contact.role}`);
+      setPitch(saved.body || '');
+      return;
+    }
+    setActiveDraftId(null);
     setRecipientEmail(contact.email || '');
+    setSubject(`Application for ${contact.role}`);
     await generatePitch(contact);
+  };
+
+  const handleSaveDraft = async () => {
+    if (!selected) return;
+    setSavingDraft(true);
+    try {
+      const saved = await contactsApi.saveDraft({
+        id: activeDraftId,
+        toEmail: recipientEmail.trim(),
+        company: selected.company || '',
+        role: selected.role || '',
+        subject: subject.trim(),
+        body: pitch,
+        contactId: selected.id,
+      });
+      setActiveDraftId(saved.id);
+      setDrafts(await contactsApi.getDrafts());
+      toast.success('Draft saved');
+    } catch (err) {
+      toast.error('Failed to save draft', err.response?.data?.detail || err.message);
+    } finally {
+      setSavingDraft(false);
+    }
   };
 
   const handleSendEmail = async () => {
     const email = recipientEmail.trim();
+    const cleanSubject = subject.trim() || `Application for ${selected?.role || 'Open Role'}`;
     if (!selected || !email || !email.includes('@')) {
       toast.error('Valid recipient email required');
+      return;
+    }
+    if (!pitch.trim()) {
+      toast.error('Email body cannot be empty');
       return;
     }
     setSendingEmail(true);
@@ -87,12 +147,15 @@ export function ContactsPage() {
         toEmail: email,
         company: selected.company,
         role: selected.role,
-        subject: `Application for ${selected.role}`,
+        subject: cleanSubject,
         body: pitch,
+        draftId: activeDraftId || null,
       });
+      setActiveDraftId(null);
       toast.success(`Email sent to ${email}`);
-      const logs = await contactsApi.getOutreachLogs();
+      const [logs, nextDrafts] = await Promise.all([contactsApi.getOutreachLogs(), contactsApi.getDrafts()]);
       setOutreachLogs(logs);
+      setDrafts(nextDrafts);
     } catch (err) {
       toast.error('Email delivery failed', err.response?.data?.detail || err.message);
     } finally {
@@ -109,7 +172,14 @@ export function ContactsPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Contacts</h1>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Contacts</h1>
+          <Link to="/credentials">
+            <Badge variant={smtpStatus.configured ? 'success' : 'warning'}>
+              {smtpStatus.configured ? `SMTP: ${smtpStatus.senderEmail}` : 'Configure SMTP'}
+            </Badge>
+          </Link>
+        </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {activeTab === 'directory' && (
@@ -151,7 +221,7 @@ export function ContactsPage() {
 
       {activeTab === 'directory' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <Card className="lg:col-span-6 overflow-hidden flex flex-col h-[600px]">
+          <Card className="lg:col-span-5 overflow-hidden flex flex-col h-[620px]">
             <div className="flex-1 overflow-y-auto">
               <table className="w-full text-left border-collapse">
                 <thead className="sticky top-0 bg-zinc-950 border-b border-zinc-800 text-xs font-medium text-zinc-400">
@@ -192,12 +262,10 @@ export function ContactsPage() {
             </div>
           </Card>
 
-          <Card className="lg:col-span-6 flex flex-col h-[600px]">
+          <Card className="lg:col-span-7 flex flex-col h-[620px]">
             <CardHeader className="border-b border-zinc-800/80 pb-3 flex-row items-center justify-between space-y-0">
               <div>
-                <CardTitle>
-                  {selected ? `${selected.role} · ${selected.company}` : 'Contact'}
-                </CardTitle>
+                <CardTitle>{selected ? `${selected.role} · ${selected.company}` : 'Contact'}</CardTitle>
                 {selected && (
                   <CardDescription>
                     {selected.recruiterName || 'Hiring Contact'} · {selected.platform}
@@ -205,14 +273,20 @@ export function ContactsPage() {
                 )}
               </div>
               {selected && (
-                <Button variant="ghost" size="sm" loading={generating} onClick={() => generatePitch(selected)}>
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  Redraft
-                </Button>
+                <div className="flex items-center gap-1.5">
+                  <Button variant="outline" size="sm" loading={savingDraft} onClick={handleSaveDraft}>
+                    <Save className="w-3.5 h-3.5" />
+                    Save Draft
+                  </Button>
+                  <Button variant="ghost" size="sm" loading={generating} onClick={() => generatePitch(selected)}>
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Redraft
+                  </Button>
+                </div>
               )}
             </CardHeader>
 
-            <CardContent className="flex-1 min-h-0 flex flex-col gap-3.5 pt-4 overflow-y-auto">
+            <CardContent className="flex-1 min-h-0 flex flex-col gap-3 pt-4 overflow-y-auto">
               <div className="rounded-md border border-zinc-800 bg-zinc-950 p-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs">
                   <span className="text-zinc-400">Phone / WhatsApp: </span>
@@ -247,8 +321,8 @@ export function ContactsPage() {
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <Field label="Recipient Email">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Field label="To (Recipient Email)">
                   <div className="flex gap-2">
                     <Input
                       type="email"
@@ -268,15 +342,25 @@ export function ContactsPage() {
                     </Button>
                   </div>
                 </Field>
+
+                <Field label="Subject">
+                  <Input
+                    type="text"
+                    disabled={!selected}
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                    placeholder="Application subject..."
+                  />
+                </Field>
               </div>
 
               <div className="flex-1 min-h-[160px] flex flex-col gap-1.5">
-                <span className="text-xs font-medium text-zinc-300">Outreach Pitch</span>
+                <span className="text-xs font-medium text-zinc-300">Message</span>
                 <Textarea
                   value={pitch}
                   disabled={!selected}
                   onChange={(e) => setPitch(e.target.value)}
-                  placeholder="Select a contact to generate an outreach draft..."
+                  placeholder="Select a contact to generate or edit an outreach message..."
                   className="flex-1 resize-none leading-relaxed"
                 />
               </div>
@@ -285,7 +369,7 @@ export function ContactsPage() {
                 <Button
                   size="sm"
                   loading={sendingEmail}
-                  disabled={!selected || !recipientEmail.trim()}
+                  disabled={!selected || !recipientEmail.trim() || !pitch.trim()}
                   onClick={handleSendEmail}
                 >
                   <Mail className="w-3.5 h-3.5" />

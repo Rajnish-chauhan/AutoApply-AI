@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Save, Upload, FileCheck } from 'lucide-react';
+import { Upload, FileCheck } from 'lucide-react';
 import { profileApi } from '../api/client';
 import { TagChipInput } from '../components/common/TagChipInput';
-import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Field, Input, Select } from '../components/ui/Input';
+import { StickyPageHeader } from '../components/layout/StickyPageHeader';
 import { useToast } from '../components/ui/toastContext';
 
 export function ProfilePage() {
@@ -13,6 +13,7 @@ export function ProfilePage() {
   const [parsedResume, setParsedResume] = useState({});
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -40,7 +41,14 @@ export function ProfilePage() {
   }
 
   const qa = profile.qaVault || {};
-  const setQa = (patch) => setProfile({ ...profile, qaVault: { ...qa, ...patch } });
+  const updateProfile = (patch) => {
+    setDirty(true);
+    setProfile((prev) => ({ ...prev, ...patch }));
+  };
+  const setQa = (patch) => {
+    setDirty(true);
+    setProfile((prev) => ({ ...prev, qaVault: { ...(prev.qaVault || {}), ...patch } }));
+  };
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -65,6 +73,7 @@ export function ProfilePage() {
       };
       const saved = await profileApi.save(cleanProfile);
       setProfile(saved);
+      setDirty(false);
       toast.success('Profile saved', 'Candidate details and QA answers updated.');
     } catch (err) {
       toast.error('Validation error', err.response?.data?.detail || err.message);
@@ -79,7 +88,7 @@ export function ProfilePage() {
     setUploading(true);
     try {
       const res = await profileApi.uploadResume(file);
-      setProfile({ ...profile, resumePath: res.resumePath });
+      setProfile((prev) => ({ ...prev, resumePath: res.resumePath }));
       setParsedResume({
         fileName: res.fileName,
         pageCount: res.pageCount,
@@ -95,82 +104,67 @@ export function ProfilePage() {
 
   return (
     <form onSubmit={handleSave} className="space-y-5 max-w-5xl">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Resume &amp; Profile</h1>
-        <Button type="submit" loading={saving}>
-          <Save className="w-3.5 h-3.5" />
-          Save Profile
-        </Button>
-      </div>
+      <StickyPageHeader title="Resume & Profile" saveLabel="Save Profile" saving={saving} dirty={dirty} />
 
       <Card>
         <CardHeader>
           <CardTitle>Personal Details</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Field label="Full Name">
-              <Input
-                type="text"
-                value={profile.fullName ?? ''}
-                onChange={(e) => setProfile({ ...profile, fullName: e.target.value })}
-                placeholder="Your Full Name"
-              />
-            </Field>
-            <Field label="Email Address">
-              <Input
-                type="email"
-                value={profile.email ?? ''}
-                onChange={(e) => setProfile({ ...profile, email: e.target.value })}
-                placeholder="you@example.com"
-              />
-            </Field>
-            <Field label="Phone with Country Code" className="md:col-span-2">
-              <div className="space-y-2">
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <Input
-                    type="text"
-                    value={profile.countryCode ?? ''}
-                    onChange={(e) => setProfile({ ...profile, countryCode: e.target.value })}
-                    placeholder="+91"
-                    className="sm:w-28"
-                    aria-label="Country Code"
-                  />
-                  <Input
-                    type="text"
-                    value={profile.phone ?? ''}
-                    onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
-                    placeholder="9876543210"
-                    className="flex-1"
-                    aria-label="Phone Number"
-                  />
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {['+91', '+1', '+44', '+61', '+65', '+971'].map((code) => (
-                    <button
-                      key={code}
-                      type="button"
-                      onClick={() => setProfile({ ...profile, countryCode: code })}
-                      className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
-                        profile.countryCode === code
-                          ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
-                      }`}
-                    >
-                      {code}
-                    </button>
-                  ))}
-                </div>
+        <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Field label="Full Name">
+            <Input
+              type="text"
+              value={profile.fullName ?? ''}
+              onChange={(e) => updateProfile({ fullName: e.target.value })}
+              placeholder="Your Full Name"
+            />
+          </Field>
+          <Field label="Email Address">
+            <Input
+              type="email"
+              value={profile.email ?? ''}
+              onChange={(e) => updateProfile({ email: e.target.value })}
+              placeholder="you@example.com"
+            />
+          </Field>
+          <Field label="Phone with Country Code" className="md:col-span-2">
+            <div className="space-y-2">
+              <div className="flex flex-col sm:flex-row gap-2">
+                <Input
+                  type="text"
+                  value={profile.countryCode ?? ''}
+                  onChange={(e) => updateProfile({ countryCode: e.target.value })}
+                  placeholder="+91"
+                  className="sm:w-28"
+                  aria-label="Country Code"
+                />
+                <Input
+                  type="text"
+                  value={profile.phone ?? ''}
+                  onChange={(e) => updateProfile({ phone: e.target.value })}
+                  placeholder="9876543210"
+                  className="flex-1"
+                  aria-label="Phone Number"
+                />
               </div>
-            </Field>
-          </div>
-
-          <div className="flex justify-end pt-3 border-t border-zinc-800/70">
-            <Button type="submit" size="sm" loading={saving}>
-              <Save className="w-3.5 h-3.5" />
-              Save
-            </Button>
-          </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {['+91', '+1', '+44', '+61', '+65', '+971'].map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => updateProfile({ countryCode: code })}
+                    className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                      profile.countryCode === code
+                        ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
+                        : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                    }`}
+                  >
+                    {code}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </Field>
         </CardContent>
       </Card>
 
@@ -184,7 +178,7 @@ export function ProfilePage() {
               <Input
                 type="text"
                 value={profile.linkedinUrl || ''}
-                onChange={(e) => setProfile({ ...profile, linkedinUrl: e.target.value })}
+                onChange={(e) => updateProfile({ linkedinUrl: e.target.value })}
                 placeholder="https://linkedin.com/in/..."
               />
             </Field>
@@ -192,7 +186,7 @@ export function ProfilePage() {
               <Input
                 type="text"
                 value={profile.githubUrl || ''}
-                onChange={(e) => setProfile({ ...profile, githubUrl: e.target.value })}
+                onChange={(e) => updateProfile({ githubUrl: e.target.value })}
                 placeholder="https://github.com/..."
               />
             </Field>
@@ -200,8 +194,8 @@ export function ProfilePage() {
               <Input
                 type="text"
                 value={profile.portfolioUrl || ''}
-                onChange={(e) => setProfile({ ...profile, portfolioUrl: e.target.value })}
-                placeholder="https://rajnishsystems.in"
+                onChange={(e) => updateProfile({ portfolioUrl: e.target.value })}
+                placeholder="https://yourportfolio.dev"
               />
             </Field>
             <Field label="Resume PDF">
@@ -209,7 +203,7 @@ export function ProfilePage() {
                 <Input
                   type="text"
                   value={profile.resumePath || ''}
-                  onChange={(e) => setProfile({ ...profile, resumePath: e.target.value })}
+                  onChange={(e) => updateProfile({ resumePath: e.target.value })}
                   className="flex-1"
                   placeholder="Upload PDF or enter local path"
                 />
@@ -309,18 +303,11 @@ export function ProfilePage() {
         <CardContent>
           <TagChipInput
             items={profile.skills || []}
-            onChange={(skills) => setProfile({ ...profile, skills })}
+            onChange={(skills) => updateProfile({ skills })}
             placeholder="e.g. Java 25, Spring Boot, PostgreSQL, React"
           />
         </CardContent>
       </Card>
-
-      <div className="flex justify-end">
-        <Button type="submit" size="lg" loading={saving}>
-          <Save className="w-4 h-4" />
-          Save Profile
-        </Button>
-      </div>
     </form>
   );
 }

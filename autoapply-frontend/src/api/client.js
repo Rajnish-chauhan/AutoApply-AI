@@ -29,6 +29,10 @@ export const jobsApi = {
 export const contactsApi = {
   list: (search = '') => api.get('/contacts', { params: { search } }).then((r) => r.data),
   generatePitch: (id) => api.post(`/contacts/${id}/pitch`).then((r) => r.data),
+  getSmtpStatus: () => api.get('/contacts/smtp-status').then((r) => r.data),
+  getDrafts: () => api.get('/contacts/drafts').then((r) => r.data),
+  saveDraft: (payload) => api.post('/contacts/drafts', payload).then((r) => r.data),
+  deleteDraft: (id) => api.delete(`/contacts/drafts/${id}`).then((r) => r.data),
   sendEmail: (payload) => api.post('/contacts/send-email', payload).then((r) => r.data),
   getOutreachLogs: () => api.get('/contacts/outreach-logs').then((r) => r.data),
 };
