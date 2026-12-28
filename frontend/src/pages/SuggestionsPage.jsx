@@ -462,24 +462,26 @@ export function SuggestionsPage({ refreshAll }) {
             </CardTitle>
 
             {composerOpen && (
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <Button
                   variant="outline"
                   size="sm"
+                  icon={Save}
                   loading={savingDraft}
                   onClick={handleSaveDraft}
+                  className="min-w-[104px]"
                 >
-                  <Save className="w-3.5 h-3.5" />
-                  Save Draft
+                  {savingDraft ? 'Saving...' : 'Save Draft'}
                 </Button>
                 <Button
                   variant="ghost"
                   size="sm"
+                  icon={selectedJob ? RotateCcw : Sparkles}
                   loading={generating}
                   onClick={() => generateAiDraft(role, company, false)}
+                  className="min-w-[116px]"
                 >
-                  {selectedJob ? <RotateCcw className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
-                  {selectedJob ? 'Regenerate' : 'Draft with AI'}
+                  {generating ? 'Drafting...' : selectedJob ? 'Regenerate' : 'Draft with AI'}
                 </Button>
               </div>
             )}

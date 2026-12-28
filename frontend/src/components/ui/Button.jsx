@@ -28,6 +28,7 @@ export function Button({
   size = 'md',
   loading = false,
   disabled = false,
+  icon: Icon,
   className = '',
   type = 'button',
   ...props
@@ -36,12 +37,17 @@ export function Button({
     <button
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center gap-2 font-medium whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 disabled:pointer-events-none disabled:opacity-50 cursor-pointer ${
+      aria-busy={loading || undefined}
+      className={`inline-flex items-center justify-center gap-2 font-medium whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 disabled:pointer-events-none disabled:opacity-60 cursor-pointer select-none ${
         VARIANTS[variant] || VARIANTS.default
       } ${SIZES[size] || SIZES.md} ${className}`}
       {...props}
     >
-      {loading && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+      {loading ? (
+        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+      ) : (
+        Icon && <Icon className="w-3.5 h-3.5 shrink-0" />
+      )}
       {children}
     </button>
   );

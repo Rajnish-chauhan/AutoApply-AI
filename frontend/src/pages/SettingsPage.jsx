@@ -391,9 +391,8 @@ export function SettingsPage({ refreshAll }) {
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
-                <Button variant="secondary" loading={testingOllama} onClick={handleTestOllama}>
-                  <Zap className="w-3.5 h-3.5" />
-                  Test Connection
+                <Button variant="secondary" icon={Zap} loading={testingOllama} onClick={handleTestOllama} className="min-w-[144px]">
+                  {testingOllama ? 'Testing...' : 'Test Connection'}
                 </Button>
               </div>
             </div>
@@ -485,9 +484,8 @@ export function SettingsPage({ refreshAll }) {
                 </div>
               )}
 
-              <Button variant="secondary" loading={testingCloud} onClick={handleTestCloud}>
-                <Zap className="w-3.5 h-3.5" />
-                Test Connection
+              <Button variant="secondary" icon={Zap} loading={testingCloud} onClick={handleTestCloud} className="min-w-[144px]">
+                {testingCloud ? 'Testing...' : 'Test Connection'}
               </Button>
             </div>
           )}

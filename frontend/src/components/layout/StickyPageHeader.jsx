@@ -19,13 +19,17 @@ export function StickyPageHeader({
         {meta && <div className="mt-0.5">{meta}</div>}
       </div>
 
-      <div className="flex items-center gap-3">
-        {dirty && (
-          <span className="text-xs text-zinc-500 dark:text-zinc-400">Unsaved changes</span>
-        )}
-        <Button type="submit" loading={saving}>
-          <Save className="w-3.5 h-3.5" />
-          {saveLabel}
+      <div className="flex items-center gap-3 shrink-0">
+        <span
+          aria-hidden={!dirty}
+          className={`text-xs transition-opacity duration-150 ${
+            dirty ? 'text-amber-600 dark:text-amber-400 opacity-100' : 'opacity-0 pointer-events-none select-none'
+          }`}
+        >
+          Unsaved changes
+        </span>
+        <Button type="submit" icon={Save} loading={saving} className="min-w-[148px]">
+          {saving ? 'Saving...' : saveLabel}
         </Button>
       </div>
     </div>

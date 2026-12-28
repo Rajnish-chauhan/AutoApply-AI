@@ -294,14 +294,26 @@ export function ContactsPage() {
                 )}
               </div>
               {selected && (
-                <div className="flex items-center gap-1.5">
-                  <Button variant="outline" size="sm" loading={savingDraft} onClick={handleSaveDraft}>
-                    <Save className="w-3.5 h-3.5" />
-                    Save Draft
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    icon={Save}
+                    loading={savingDraft}
+                    onClick={handleSaveDraft}
+                    className="min-w-[104px]"
+                  >
+                    {savingDraft ? 'Saving...' : 'Save Draft'}
                   </Button>
-                  <Button variant="ghost" size="sm" loading={generating} onClick={() => generatePitch(selected)}>
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    Redraft
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={RotateCcw}
+                    loading={generating}
+                    onClick={() => generatePitch(selected)}
+                    className="min-w-[92px]"
+                  >
+                    {generating ? 'Drafting...' : 'Redraft'}
                   </Button>
                 </div>
               )}

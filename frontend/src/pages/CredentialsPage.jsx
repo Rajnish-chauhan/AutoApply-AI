@@ -371,9 +371,8 @@ export function CredentialsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <Button variant="secondary" loading={testingSmtp} onClick={handleTestSmtp}>
-              <Zap className="w-3.5 h-3.5" />
-              Test Connection
+            <Button variant="secondary" icon={Zap} loading={testingSmtp} onClick={handleTestSmtp} className="min-w-[144px]">
+              {testingSmtp ? 'Testing...' : 'Test Connection'}
             </Button>
           </div>
 
