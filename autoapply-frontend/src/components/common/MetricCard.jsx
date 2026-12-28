@@ -1,11 +1,12 @@
-export function MetricCard({ label, value, accentClass, barClass }) {
+export function MetricCard({ label, value, helper, icon: Icon, valueClassName = 'text-zinc-50' }) {
   return (
-    <div className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden shadow-sm">
-      <div className={`h-1 w-full ${barClass}`} />
-      <div className="p-4">
-        <p className="text-xs font-semibold text-slate-400 mb-1">{label}</p>
-        <p className={`text-2xl font-bold tracking-tight ${accentClass}`}>{value}</p>
+    <div className="rounded-lg border border-zinc-800 bg-[#111114] px-4 py-4 transition-colors duration-150 hover:border-zinc-700">
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <span className="text-xs font-medium text-zinc-400">{label}</span>
+        {Icon && <Icon className="w-4 h-4 text-zinc-500" />}
       </div>
+      <div className={`text-2xl font-semibold tracking-tight tabular-nums ${valueClassName}`}>{value}</div>
+      {helper && <p className="mt-1 text-[11px] text-zinc-500">{helper}</p>}
     </div>
   );
 }

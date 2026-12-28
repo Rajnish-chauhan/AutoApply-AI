@@ -1,0 +1,26 @@
+export function Card({ children, className = '', ...props }) {
+  return (
+    <div
+      className={`rounded-lg border border-zinc-800 bg-[#111114] text-zinc-50 shadow-xs ${className}`}
+      {...props}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function CardHeader({ children, className = '' }) {
+  return <div className={`flex flex-col gap-1 px-5 pt-5 pb-3 ${className}`}>{children}</div>;
+}
+
+export function CardTitle({ children, className = '' }) {
+  return <h3 className={`text-sm font-semibold tracking-tight text-zinc-100 ${className}`}>{children}</h3>;
+}
+
+export function CardDescription({ children, className = '' }) {
+  return <p className={`text-xs text-zinc-400 leading-relaxed ${className}`}>{children}</p>;
+}
+
+export function CardContent({ children, className = '' }) {
+  return <div className={`px-5 pb-5 ${className}`}>{children}</div>;
+}

@@ -9,6 +9,7 @@ export const dashboardApi = {
   getMetrics: () => api.get('/dashboard/metrics').then((r) => r.data),
   getAiStatus: () => api.get('/dashboard/ai-status').then((r) => r.data),
   getLogs: (search = '') => api.get('/dashboard/logs', { params: { search } }).then((r) => r.data),
+  clearLogs: () => api.post('/dashboard/logs/clear').then((r) => r.data),
   startBot: () => api.post('/dashboard/bot/start').then((r) => r.data),
   pauseBot: () => api.post('/dashboard/bot/pause').then((r) => r.data),
   stopBot: () => api.post('/dashboard/bot/stop').then((r) => r.data),
@@ -35,6 +36,8 @@ export const contactsApi = {
 export const aiApi = {
   chat: (message, sessionId = 'default') => api.post('/ai/chat', { message, sessionId }).then((r) => r.data),
   getChatHistory: (sessionId = 'default') => api.get('/ai/chat/history', { params: { sessionId } }).then((r) => r.data),
+  clearChatHistory: (sessionId = 'default') =>
+    api.delete('/ai/chat/history', { params: { sessionId } }).then((r) => r.data),
   generateCoverLetter: (role, company) => api.post('/ai/cover-letter', { role, company }).then((r) => r.data),
   tailorResume: (jobTitle, companyName, jobDescription = '') =>
     api.post('/ai/tailor-resume', { jobTitle, companyName, jobDescription }).then((r) => r.data),
@@ -46,6 +49,7 @@ export const settingsApi = {
   get: () => api.get('/settings').then((r) => r.data),
   save: (payload) => api.put('/settings', payload).then((r) => r.data),
   getOllamaModels: () => api.get('/settings/ollama/models').then((r) => r.data),
+  testOllamaConnection: (payload) => api.post('/settings/ollama/test', payload).then((r) => r.data),
   testCloudConnection: (payload) => api.post('/settings/cloud/test', payload).then((r) => r.data),
   getLocations: () => api.get('/settings/locations').then((r) => r.data),
 };
