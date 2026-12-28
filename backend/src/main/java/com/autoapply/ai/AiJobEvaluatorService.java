@@ -4,6 +4,7 @@ import com.autoapply.domain.postgres.entity.CandidateProfile;
 import com.autoapply.domain.postgres.entity.SearchSettings;
 import com.autoapply.service.BotLogService;
 import com.autoapply.service.ConfigurationService;
+import com.autoapply.service.ResumeParserService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -29,6 +30,7 @@ public class AiJobEvaluatorService {
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
     private final BotLogService botLogService;
+    private final ResumeParserService resumeParserService;
     private final boolean redisEnabled;
 
     public AiJobEvaluatorService(
@@ -37,10 +39,9 @@ public class AiJobEvaluatorService {
             StringRedisTemplate redisTemplate,
             ObjectMapper objectMapper,
             BotLogService botLogService) {
-        this(aiClientFactory, configurationService, redisTemplate, objectMapper, botLogService, true);
+        this(aiClientFactory, configurationService, null, redisTemplate, objectMapper, botLogService, true);
     }
 
-    @Autowired
     public AiJobEvaluatorService(
             DynamicAiClientFactory aiClientFactory,
             ConfigurationService configurationService,
@@ -48,8 +49,21 @@ public class AiJobEvaluatorService {
             ObjectMapper objectMapper,
             BotLogService botLogService,
             @Value("${autoapply.redis.enabled:true}") boolean redisEnabled) {
+        this(aiClientFactory, configurationService, null, redisTemplate, objectMapper, botLogService, redisEnabled);
+    }
+
+    @Autowired
+    public AiJobEvaluatorService(
+            DynamicAiClientFactory aiClientFactory,
+            ConfigurationService configurationService,
+            ResumeParserService resumeParserService,
+            StringRedisTemplate redisTemplate,
+            ObjectMapper objectMapper,
+            BotLogService botLogService,
+            @Value("${autoapply.redis.enabled:true}") boolean redisEnabled) {
         this.aiClientFactory = aiClientFactory;
         this.configurationService = configurationService;
+        this.resumeParserService = resumeParserService;
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
         this.botLogService = botLogService;
@@ -63,10 +77,14 @@ public class AiJobEvaluatorService {
         String skillsStr = String.join(", ", profile.getSkills());
         String queriesStr = String.join(", ", settings.getQueries());
         String skipStr = String.join(", ", settings.getSkipKeywords());
+        String expYears = profile.getQaVault() != null ? profile.getQaVault().getExperienceYears() : "0";
+        boolean isFresher = expYears == null || expYears.isBlank() || "0".equals(expYears.trim()) || "0.0".equals(expYears.trim());
+        String resumeSnippet = resumeParserService != null ? resumeParserService.getResumeSummarySnippet(1600) : "";
+        String resumeLoc = resumeParserService != null ? resumeParserService.extractCandidateLocationFromResume() : "";
         int minScore = settings.getMinScore();
         String snippet = jobDescription == null ? "" : jobDescription.substring(0, Math.min(jobDescription.length(), 2000));
 
-        String cacheKey = REDIS_EVAL_PREFIX + sha256(jobTitle + "|" + snippet + "|" + skillsStr + "|" + minScore);
+        String cacheKey = REDIS_EVAL_PREFIX + sha256(jobTitle + "|" + snippet + "|" + skillsStr + "|" + expYears + "|" + minScore);
         if (redisEnabled) {
             try {
                 String cachedJson = redisTemplate.opsForValue().get(cacheKey);
@@ -80,24 +98,38 @@ public class AiJobEvaluatorService {
         String systemInstructions = "Act as an expert technical recruiter and ATS matching evaluator. Respond ONLY with valid JSON matching the requested schema.";
 
         String prompt = """
-                Evaluate if this job listing matches the candidate's target profile:
+                Evaluate if this job listing matches the candidate's full resume and profile:
                 Job Title: %s
                 Job Description Snippet:
                 %s
 
                 Candidate Skills: %s
+                Candidate Experience: %s
+                Candidate Location (1st Pref): %s | Configured Locations: %s
                 Candidate Target Roles: %s
                 Skip Keywords (Reject if present): %s
+                Candidate Resume Excerpt:
+                %s
 
                 Instructions:
                 1. Return a JSON object with keys:
-                   - "score": Integer score from 0 to 100 representing job match fit.
+                   - "score": Integer score from 0 to 100 representing job match fit based on skills, projects, internships, and role alignment.
                    - "isMatch": true if score >= %d, else false.
                    - "reason": Brief 1-2 sentence explanation of why this job matches or fails.
-                   - "shouldApprove": true only if job requires explicit manual review before applying (leave false for standard software roles matching score >= %d).
+                   - "shouldApprove": false (automated applying handles all matching jobs directly unless login/account/CAPTCHA blocks occur).
 
                 Respond ONLY with valid JSON.
-                """.formatted(jobTitle, snippet, skillsStr, queriesStr, skipStr, minScore, minScore);
+                """.formatted(
+                jobTitle,
+                snippet,
+                skillsStr,
+                isFresher ? "Fresher / Entry-Level (0 years full-time, check internship/projects in resume)" : expYears + " years",
+                resumeLoc.isBlank() ? "Unspecified" : resumeLoc,
+                String.join(", ", settings.getPreferredLocations()),
+                queriesStr,
+                skipStr,
+                resumeSnippet.isBlank() ? "(No resume text)" : resumeSnippet,
+                minScore);
 
         String reply = aiClientFactory.callWithRetry(systemInstructions, prompt);
         JobEvaluationResult result = parseEvaluationJson(reply, minScore);

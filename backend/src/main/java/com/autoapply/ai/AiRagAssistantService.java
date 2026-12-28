@@ -35,8 +35,12 @@ public class AiRagAssistantService {
 
     private static final Pattern COMMAND_PATTERN =
             Pattern.compile("\\[COMMAND:\\s*(.*?)\\]", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
-    private static final List<String> MARKET_KEYWORDS = List.of(
-            "search", "find", "job", "opening", "salary", "market", "latest", "company", "recruit");
+    private static final Pattern CODE_REQUEST_PATTERN = Pattern.compile(
+            "(?i)\\b(write|create|generate|code|implement|debug|fix|solve|build)\\s+(?:a\\s+|an\\s+|the\\s+|me\\s+)?(?:python|java|javascript|typescript|c\\+\\+|c#|sql|html|css|react|node|golang|rust|program|script|function|class|algorithm|app|website|api|leetcode|dsa)\\b"
+    );
+    private static final Pattern JOB_CONTEXT_PATTERN = Pattern.compile(
+            "(?i)\\b(job|jobs|resume|cv|apply|applied|applying|application|interview|cover\\s+letter|outreach|email|recruiter|hr|role|opening|career|company|linkedin|naukri|indeed|salary|ctc|query|queries|preference|vault|fresher)\\b"
+    );
 
     private final DynamicAiClientFactory aiClientFactory;
     private final ConfigurationService configurationService;
@@ -66,14 +70,35 @@ public class AiRagAssistantService {
         this.objectMapper = objectMapper;
     }
 
+    private static final List<String> MARKET_KEYWORDS = List.of(
+            "search", "find", "job", "opening", "salary", "market", "latest", "company", "recruit");
+
+    static boolean isOffTopicNonJobRequest(String userMessage) {
+        if (userMessage == null || userMessage.isBlank()) {
+            return false;
+        }
+        String trimmed = userMessage.trim();
+        if (JOB_CONTEXT_PATTERN.matcher(trimmed).find()) {
+            return false;
+        }
+        return CODE_REQUEST_PATTERN.matcher(trimmed).find();
+    }
+
     public RagChatResponse chat(String sessionId, String userMessage) {
         String effectiveSession = (sessionId == null || sessionId.isBlank()) ? "default" : sessionId.trim();
         saveChatMessage(effectiveSession, "user", userMessage, List.of());
+
+        if (isOffTopicNonJobRequest(userMessage)) {
+            String refusal = "I am AutoApply AI and can only help with job search tasks — such as summarizing your resume, finding jobs, evaluating fit, answering application forms, or writing recruiter and cover emails.";
+            saveChatMessage(effectiveSession, "assistant", refusal, List.of());
+            return new RagChatResponse(refusal, List.of());
+        }
 
         CandidateProfile profile = configurationService.getOrCreateProfile();
         SearchSettings settings = configurationService.getOrCreateSettings();
         String resumeText = resumeParserService.extractResumeText();
         String resumeSnippet = resumeText.substring(0, Math.min(resumeText.length(), 3000));
+        String resumeLocation = resumeParserService.extractCandidateLocationFromResume();
 
         List<String> recentLogs = botLogService.getRecentLogs(null);
         String logsContext = recentLogs.stream()
@@ -115,9 +140,17 @@ public class AiRagAssistantService {
             profileJson = profile.getFullName() + " | Skills: " + profile.getSkills();
         }
 
+        String expYears = profile.getQaVault() != null ? profile.getQaVault().getExperienceYears() : "0";
+        boolean isFresher = expYears == null || expYears.isBlank() || "0".equals(expYears.trim()) || "0.0".equals(expYears.trim());
+
         String systemInstructions = """
-                You act as the candidate's Career & Job Automation Assistant inside AutoApply AI.
-                Answer accurately using the resume content, profile settings, application history, operational logs, and live market data provided.
+                You act solely as the candidate's Job Search & Career Automation Assistant inside AutoApply AI.
+                Strict rules:
+                1. ONLY help with job search work: summarizing the resume/profile, finding/summarizing jobs, evaluating job fit, tracking applications, updating search/QA preferences, and writing job application or recruiter emails.
+                2. NEVER write programming code, scripts, algorithms, apps, or answer unrelated general topics. Politely decline and remind the user what AutoApply AI handles.
+                3. Do NOT repeat developer credits or URLs in normal answers unless the user explicitly asks who you are or who developed you.
+                4. When the user asks "what can you do", clearly summarize AutoApply AI's capabilities (job search across LinkedIn/Indeed/Naukri/Web, resume matching, automated applying, resume tailoring, outreach emails).
+                5. Avoid redundant **markdown** wrapping around normal words.
                 If the user asks to search or add a new target job role (for example "look for Python Developer jobs"), append:
                 [COMMAND: {"type": "append_query", "value": "Python Developer"}]
                 If the user states a salary preference or expected CTC (for example "my expected CTC is 12 LPA"), append:
@@ -128,7 +161,7 @@ public class AiRagAssistantService {
                 1. Candidate PDF Resume:
                 %s
 
-                2. Stored Profile Configuration:
+                2. Stored Profile Configuration (Fresher=%s, Resume Location 1st Pref='%s', Configured Locations=%s):
                 %s
 
                 3. Recent Applied Job History:
@@ -139,7 +172,16 @@ public class AiRagAssistantService {
 
                 %s
                 User Question: %s
-                """.formatted(resumeSnippet, profileJson, historyContext, logsContext, webContext.toString(), userMessage);
+                """.formatted(
+                resumeSnippet,
+                isFresher,
+                resumeLocation.isBlank() ? "Not detected" : resumeLocation,
+                settings.getPreferredLocations(),
+                profileJson,
+                historyContext,
+                logsContext,
+                webContext.toString(),
+                userMessage);
 
         String reply = aiClientFactory.callWithRetry(systemInstructions, prompt);
         List<String> executedActions = new ArrayList<>();

@@ -68,6 +68,62 @@ public class ResumeParserService {
                 .orElse("Resume file not found at local path.");
     }
 
+    public String getResumeSummarySnippet(int maxChars) {
+        if (maxChars <= 0) {
+            return "";
+        }
+        String text = extractResumeText();
+        if (text == null || text.isBlank() || text.startsWith("Resume file not found")) {
+            return "";
+        }
+        return text.length() > maxChars ? text.substring(0, maxChars) : text;
+    }
+
+    public String extractCandidateLocationFromResume() {
+        String text = getResumeSummarySnippet(1200);
+        return extractLocationFromText(text);
+    }
+
+    public String extractCandidateCityFromResume() {
+        String loc = extractCandidateLocationFromResume();
+        if (loc.isBlank()) {
+            return "";
+        }
+        int comma = loc.indexOf(',');
+        return comma > 0 ? loc.substring(0, comma).trim() : loc.trim();
+    }
+
+    public static String extractLocationFromText(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        String[] lines = text.split("\\R");
+        int maxLines = Math.min(lines.length, 15);
+        java.util.regex.Pattern cityCountry = java.util.regex.Pattern.compile(
+                "^[A-Z][a-zA-Z.\\s]{1,30},\\s*[A-Z][a-zA-Z.\\s]{1,30}(?:,\\s*[A-Z][a-zA-Z.\\s]{1,30})?$");
+
+        for (int i = 0; i < maxLines; i++) {
+            String[] segments = lines[i].split("[|•·\\t;]");
+            for (String rawSeg : segments) {
+                String seg = rawSeg.trim().replaceAll("^(?i)(location|address|city)\\s*[:\\-]\\s*", "");
+                if (seg.isBlank() || seg.length() > 60) {
+                    continue;
+                }
+                String lower = seg.toLowerCase();
+                if (lower.contains("@") || lower.contains("http") || lower.contains("github")
+                        || lower.contains("linkedin") || lower.contains("phone") || lower.contains("email")
+                        || lower.contains("developer") || lower.contains("engineer") || lower.contains("summary")
+                        || lower.contains("intern") || lower.matches(".*\\d{5,}.*")) {
+                    continue;
+                }
+                if (cityCountry.matcher(seg).matches()) {
+                    return seg;
+                }
+            }
+        }
+        return "";
+    }
+
     public ResumeDocument getLatestParsedResume(CandidateProfile profile) {
         if (profile == null || profile.getId() == null) {
             return null;

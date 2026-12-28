@@ -75,7 +75,10 @@ public class AiOutreachGeneratorService {
         String resumeText = resumeParserService.extractResumeText();
         String resumeSnippet = resumeText.substring(0, Math.min(resumeText.length(), 2000));
         String skills = cand.getSkills() != null ? String.join(", ", cand.getSkills()) : "";
-        String expYears = cand.getQaVault() != null ? cand.getQaVault().getExperienceYears() : "1";
+        String expRaw = cand.getQaVault() != null ? cand.getQaVault().getExperienceYears() : "0";
+        String expLabel = (expRaw == null || expRaw.isBlank() || "0".equals(expRaw.trim()) || "0.0".equals(expRaw.trim()))
+                ? "Fresher / Entry-Level (0 years full-time, internship & project experience in resume)"
+                : expRaw + " years";
 
         String prompt = """
                 Write a professional, concise job application email (cover letter) applying for the role.
@@ -86,7 +89,7 @@ public class AiOutreachGeneratorService {
                 - Email: %s
                 - Phone: %s
                 - Skills: %s
-                - Experience: %s years
+                - Experience: %s
                 Candidate Resume Summary:
                 %s
 
@@ -96,7 +99,7 @@ public class AiOutreachGeneratorService {
                 role, company,
                 cand.getFullName(), cand.getEmail(), cand.getPhone(),
                 skills,
-                expYears,
+                expLabel,
                 resumeSnippet);
 
         String raw = aiClientFactory.callForCandidateWithRetry(
