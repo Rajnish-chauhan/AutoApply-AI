@@ -12,6 +12,7 @@ const DEFAULT_METRICS = {
   matchesToday: 0,
   appliedToday: 0,
   dailyApplyCap: 25,
+  safeMode: true,
   botRunning: false,
   botPaused: false,
   botStopping: false,

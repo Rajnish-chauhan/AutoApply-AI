@@ -635,7 +635,11 @@ export function SettingsPage({ refreshAll }) {
               checked={Boolean(form.safeMode)}
               onChange={(checked) => updateForm({ safeMode: checked })}
               label="Account Safety Mode"
-              description="Enforce daily cap and pacing delays"
+              description={
+                form.safeMode
+                  ? 'Enforce daily cap and pacing delays'
+                  : `Daily limit off — your saved cap (${form.dailyApplyCap || 25}) stays preserved if re-enabled`
+              }
             />
           </div>
 

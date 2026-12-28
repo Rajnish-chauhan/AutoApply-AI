@@ -1,21 +1,13 @@
 import { useNavigate } from 'react-router-dom';
-import { Bot, Globe, Menu } from 'lucide-react';
-import { ThemeToggle } from '../common/ThemeToggle';
+import { Bot, Menu } from 'lucide-react';
 
 export function TopNavbar({ aiStatus, metrics, onOpenMobileNav }) {
   const navigate = useNavigate();
 
   const appliedToday = metrics.appliedToday ?? 0;
   const dailyCap = metrics.dailyApplyCap ?? 25;
+  const safeModeEnabled = metrics.safeMode !== false;
   const progressPct = dailyCap > 0 ? Math.min(100, Math.round((appliedToday / dailyCap) * 100)) : 0;
-
-  const browserStateLabel = metrics.botStopping
-    ? 'Stopping...'
-    : metrics.botPaused
-      ? 'Paused'
-      : metrics.botRunning
-        ? 'Active'
-        : 'Idle';
 
   const cleanAiLabel = (aiStatus?.statusText || 'Checking AI...')
     .replace(/\u2022/g, '·')
@@ -37,7 +29,7 @@ export function TopNavbar({ aiStatus, metrics, onOpenMobileNav }) {
           type="button"
           onClick={() => navigate('/settings')}
           title="Configure AI provider and model"
-          className="inline-flex items-center gap-2 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:hover:border-zinc-700 transition-colors cursor-pointer max-w-[240px] sm:max-w-none"
+          className="inline-flex items-center gap-2 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:hover:border-zinc-700 transition-colors cursor-pointer max-w-[260px] sm:max-w-none"
         >
           <span
             className={`w-1.5 h-1.5 rounded-full shrink-0 ${
@@ -47,43 +39,33 @@ export function TopNavbar({ aiStatus, metrics, onOpenMobileNav }) {
           <Bot className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 shrink-0" />
           <span className="truncate">{cleanAiLabel}</span>
         </button>
-
-        <div className="hidden md:inline-flex items-center gap-2 rounded-md border border-zinc-200/90 bg-white/70 px-2.5 py-1 text-xs text-zinc-600 dark:border-zinc-800/80 dark:bg-zinc-900/40 dark:text-zinc-400">
-          <span
-            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-              metrics.botStopping
-                ? 'bg-amber-500 dark:bg-amber-400 animate-pulse'
-                : metrics.botPaused
-                  ? 'bg-amber-500 dark:bg-amber-400'
-                  : metrics.botRunning
-                    ? 'bg-emerald-500 dark:bg-emerald-400 animate-pulse'
-                    : 'bg-zinc-400'
-            }`}
-          />
-          <Globe className="w-3.5 h-3.5 text-zinc-400 dark:text-zinc-500" />
-          <span>Browser: {browserStateLabel}</span>
-        </div>
       </div>
 
-      <div className="flex items-center gap-3 shrink-0">
-        <div className="hidden sm:flex items-center gap-2.5 text-xs text-zinc-500 dark:text-zinc-400">
-          <span>Daily limit</span>
-          <div className="w-20 h-1.5 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
-            <div
-              className="h-full bg-zinc-900 dark:bg-zinc-200 transition-all duration-300"
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
-          <span className="font-medium text-zinc-800 dark:text-zinc-200 tabular-nums">
-            {appliedToday} / {dailyCap}
+      <button
+        type="button"
+        onClick={() => navigate('/settings')}
+        title="Configure daily application limit"
+        className="flex items-center gap-2.5 text-xs text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200 transition-colors shrink-0 cursor-pointer"
+      >
+        {safeModeEnabled ? (
+          <>
+            <span className="hidden sm:inline">Daily limit</span>
+            <div className="hidden sm:block w-20 h-1.5 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+              <div
+                className="h-full bg-zinc-900 dark:bg-zinc-200 transition-all duration-300"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+            <span className="font-medium text-zinc-800 dark:text-zinc-200 tabular-nums">
+              {appliedToday} / {dailyCap}
+            </span>
+          </>
+        ) : (
+          <span className="font-medium text-zinc-700 dark:text-zinc-300 tabular-nums">
+            {appliedToday} applied · Unlimited
           </span>
-        </div>
-        <span className="sm:hidden text-xs font-medium text-zinc-700 dark:text-zinc-300 tabular-nums">
-          {appliedToday}/{dailyCap}
-        </span>
-
-        <ThemeToggle compact />
-      </div>
+        )}
+      </button>
     </header>
   );
 }
