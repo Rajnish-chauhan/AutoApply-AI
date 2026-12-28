@@ -440,9 +440,20 @@ public class FormAutofillerService {
     }
 
     private boolean isNavigationSearchInput(Locator field, String label) {
-        String lowerLabel = label.toLowerCase();
+        String lowerLabel = label.toLowerCase().trim();
+        if (lowerLabel.equals("what")
+                || lowerLabel.equals("where")
+                || lowerLabel.equals("search")
+                || lowerLabel.startsWith("search jobs")
+                || lowerLabel.contains("job title, keywords")
+                || lowerLabel.contains("city, state, zip")
+                || lowerLabel.contains("enter skills")
+                || lowerLabel.contains("enter location")) {
+            return true;
+        }
         try {
             String id = field.getAttribute("id");
+            String name = field.getAttribute("name");
             String type = field.getAttribute("type");
             if ("search".equalsIgnoreCase(type)) {
                 return true;
@@ -453,13 +464,22 @@ public class FormAutofillerService {
                         || lowerId.contains("text-input-where")
                         || lowerId.contains("qsb-keyword")
                         || lowerId.contains("qsb-location")
-                        || lowerId.contains("global-nav-typeahead")) {
+                        || lowerId.contains("global-nav-typeahead")
+                        || lowerId.contains("jobs-search-box")) {
                     return true;
                 }
             }
+            if ("q".equalsIgnoreCase(name) || "l".equalsIgnoreCase(name)) {
+                return true;
+            }
+            Boolean insideNav = (Boolean) field.evaluate(
+                    "el => Boolean(el.closest('header, nav, [role=\"search\"], [role=\"banner\"]'))");
+            if (Boolean.TRUE.equals(insideNav)) {
+                return true;
+            }
         } catch (Exception ignored) {
         }
-        return lowerLabel.equals("search") || lowerLabel.startsWith("search jobs");
+        return false;
     }
 
     private boolean isRequiredField(Locator field, String label) {

@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { ToastProvider } from './components/ui/Toast';
+import { useToast } from './components/ui/toastContext';
 import { ThemeProvider } from './components/ui/ThemeProvider';
 import { Sidebar } from './components/layout/Sidebar';
 import { TopNavbar } from './components/layout/TopNavbar';
@@ -14,41 +15,77 @@ import { SettingsPage } from './pages/SettingsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { CredentialsPage } from './pages/CredentialsPage';
 
-export default function App() {
-  const { metrics, aiStatus, logs, refreshAll } = useBotStream();
+function BotWorkspaceShell() {
+  const toast = useToast();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
+  const handleApplicationEvent = useCallback(
+    (evt) => {
+      if (!evt || !evt.outcome) return;
+      const scoreSuffix = evt.score > 0 ? ` (${evt.score}%)` : '';
+      const jobLabel = evt.company ? `${evt.title} at ${evt.company}` : evt.title;
+
+      if (evt.outcome === 'APPLIED') {
+        toast.success(`Applied on ${evt.platform}${scoreSuffix}`, jobLabel);
+      } else if (evt.outcome === 'MANUAL_REQUIRED') {
+        toast.warning(
+          `Manual action needed · ${evt.platform}`,
+          evt.reason ? `${jobLabel} — ${evt.reason}` : jobLabel,
+        );
+      } else if (evt.outcome === 'BLOCKED') {
+        toast.warning(
+          `Skipped ${evt.platform}`,
+          evt.reason || 'Sign-in or verification required.',
+        );
+      } else if (evt.outcome === 'SUGGESTED') {
+        toast.info(
+          `Manual apply saved · ${evt.platform}${scoreSuffix}`,
+          jobLabel,
+        );
+      }
+    },
+    [toast],
+  );
+
+  const { metrics, aiStatus, logs, refreshAll } = useBotStream(handleApplicationEvent);
+
+  return (
+    <BrowserRouter>
+      <div className="min-h-screen flex bg-slate-50 text-zinc-950 dark:bg-[#09090b] dark:text-zinc-50 transition-colors duration-150">
+        <Sidebar
+          metrics={metrics}
+          mobileOpen={mobileNavOpen}
+          onClose={() => setMobileNavOpen(false)}
+        />
+        <div className="flex-1 min-w-0 flex flex-col">
+          <TopNavbar
+            aiStatus={aiStatus}
+            metrics={metrics}
+            onOpenMobileNav={() => setMobileNavOpen(true)}
+          />
+          <main className="flex-1 p-4 md:p-6 max-w-[1440px] w-full mx-auto">
+            <Routes>
+              <Route path="/" element={<DashboardPage metrics={metrics} logs={logs} refreshAll={refreshAll} />} />
+              <Route path="/history" element={<HistoryPage />} />
+              <Route path="/suggestions" element={<SuggestionsPage refreshAll={refreshAll} />} />
+              <Route path="/approvals" element={<ApprovalsPage refreshAll={refreshAll} />} />
+              <Route path="/contacts" element={<ContactsPage />} />
+              <Route path="/settings" element={<SettingsPage refreshAll={refreshAll} />} />
+              <Route path="/profile" element={<ProfilePage />} />
+              <Route path="/credentials" element={<CredentialsPage />} />
+            </Routes>
+          </main>
+        </div>
+      </div>
+    </BrowserRouter>
+  );
+}
+
+export default function App() {
   return (
     <ThemeProvider>
       <ToastProvider>
-        <BrowserRouter>
-          <div className="min-h-screen flex bg-slate-50 text-zinc-950 dark:bg-[#09090b] dark:text-zinc-50 transition-colors duration-150">
-            <Sidebar
-              metrics={metrics}
-              mobileOpen={mobileNavOpen}
-              onClose={() => setMobileNavOpen(false)}
-            />
-            <div className="flex-1 min-w-0 flex flex-col">
-              <TopNavbar
-                aiStatus={aiStatus}
-                metrics={metrics}
-                onOpenMobileNav={() => setMobileNavOpen(true)}
-              />
-              <main className="flex-1 p-4 md:p-6 max-w-[1440px] w-full mx-auto">
-                <Routes>
-                  <Route path="/" element={<DashboardPage metrics={metrics} logs={logs} refreshAll={refreshAll} />} />
-                  <Route path="/history" element={<HistoryPage />} />
-                  <Route path="/suggestions" element={<SuggestionsPage refreshAll={refreshAll} />} />
-                  <Route path="/approvals" element={<ApprovalsPage refreshAll={refreshAll} />} />
-                  <Route path="/contacts" element={<ContactsPage />} />
-                  <Route path="/settings" element={<SettingsPage refreshAll={refreshAll} />} />
-                  <Route path="/profile" element={<ProfilePage />} />
-                  <Route path="/credentials" element={<CredentialsPage />} />
-                </Routes>
-              </main>
-            </div>
-          </div>
-        </BrowserRouter>
+        <BotWorkspaceShell />
       </ToastProvider>
     </ThemeProvider>
   );

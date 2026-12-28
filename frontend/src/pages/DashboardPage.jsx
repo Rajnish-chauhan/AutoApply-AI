@@ -209,7 +209,15 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
     if (lower.includes('error') || lower.includes('failed') || lower.includes('exception')) {
       return 'text-rose-600 dark:text-rose-400';
     }
-    if (lower.includes('safety limit') || lower.includes('warn') || lower.includes('paused') || lower.includes('doubt')) {
+    if (
+      lower.includes('safety limit') ||
+      lower.includes('warn') ||
+      lower.includes('paused') ||
+      lower.includes('doubt') ||
+      lower.includes('skipped for human review') ||
+      lower.includes('manual intervention') ||
+      lower.includes('verification')
+    ) {
       return 'text-amber-600 dark:text-amber-200/90';
     }
     if ((lower.includes('applied') && !lower.includes('already applied') && !lower.includes('skipped')) || lower.includes('successfully') || lower.includes('completed')) {

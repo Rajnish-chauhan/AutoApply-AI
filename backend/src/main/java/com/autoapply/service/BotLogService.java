@@ -15,6 +15,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -163,6 +164,35 @@ public class BotLogService {
         for (SseEmitter emitter : sseEmitters) {
             try {
                 emitter.send(SseEmitter.event().name("status").data(statusPayload));
+            } catch (Exception ex) {
+                sseEmitters.remove(emitter);
+            }
+        }
+    }
+
+    public void broadcastApplicationEvent(
+            String outcome,
+            String platform,
+            String title,
+            String company,
+            Integer score,
+            String reason,
+            String url) {
+        Map<String, Object> payload = Map.of(
+                "outcome", outcome != null ? outcome : "INFO",
+                "platform", platform != null ? platform : "Web Search",
+                "title", title != null ? title : "",
+                "company", company != null ? company : "",
+                "score", score != null ? score : 0,
+                "reason", reason != null ? reason : "",
+                "url", url != null ? url : "");
+        try {
+            messagingTemplate.convertAndSend("/topic/applications", (Object) payload);
+        } catch (Exception ignored) {
+        }
+        for (SseEmitter emitter : sseEmitters) {
+            try {
+                emitter.send(SseEmitter.event().name("application").data(payload));
             } catch (Exception ex) {
                 sseEmitters.remove(emitter);
             }

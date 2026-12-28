@@ -165,7 +165,7 @@ class AutoApplyContextAndApiIntegrationTest {
 
         mockMvc.perform(get("/api/settings"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.minScore").value(70));
+                .andExpect(jsonPath("$.minScore").value(50));
     }
 
     @Test

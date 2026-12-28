@@ -115,7 +115,7 @@ export function SettingsPage({ refreshAll }) {
     const dailyApplyCap = targetForm.dailyApplyCap === '' ? 25 : Number(targetForm.dailyApplyCap);
     const minDelaySeconds = targetForm.minDelaySeconds === '' ? 15 : Number(targetForm.minDelaySeconds);
     const maxDelaySeconds = targetForm.maxDelaySeconds === '' ? 45 : Number(targetForm.maxDelaySeconds);
-    const minScore = targetForm.minScore === '' ? 70 : Number(targetForm.minScore);
+    const minScore = targetForm.minScore === '' ? 50 : Number(targetForm.minScore);
     const maxJobsPerQuery = targetForm.maxJobsPerQuery === '' ? 10 : Number(targetForm.maxJobsPerQuery);
 
     if (!Number.isFinite(dailyApplyCap) || dailyApplyCap < 1 || dailyApplyCap > 500) {
@@ -146,7 +146,7 @@ export function SettingsPage({ refreshAll }) {
     const dailyApplyCap = formOverride.dailyApplyCap === '' ? 25 : Number(formOverride.dailyApplyCap);
     const minDelaySeconds = formOverride.minDelaySeconds === '' ? 15 : Number(formOverride.minDelaySeconds);
     const maxDelaySeconds = formOverride.maxDelaySeconds === '' ? 45 : Number(formOverride.maxDelaySeconds);
-    const minScore = formOverride.minScore === '' ? 70 : Number(formOverride.minScore);
+    const minScore = formOverride.minScore === '' ? 50 : Number(formOverride.minScore);
     const maxJobsPerQuery = formOverride.maxJobsPerQuery === '' ? 10 : Number(formOverride.maxJobsPerQuery);
 
     const cleanKey = sanitizeApiKey(cloudKeyInput);

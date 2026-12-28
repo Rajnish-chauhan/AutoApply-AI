@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
+import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
 import { ToastContext } from './toastContext';
 
 const STYLES = {
@@ -7,6 +7,11 @@ const STYLES = {
     wrap: 'border-emerald-200 bg-white/95 text-zinc-900 dark:border-emerald-500/25 dark:bg-zinc-950/95 dark:text-zinc-100',
     icon: CheckCircle2,
     iconClass: 'text-emerald-600 dark:text-emerald-400',
+  },
+  warning: {
+    wrap: 'border-amber-200 bg-white/95 text-zinc-900 dark:border-amber-500/30 dark:bg-zinc-950/95 dark:text-zinc-100',
+    icon: AlertTriangle,
+    iconClass: 'text-amber-600 dark:text-amber-400',
   },
   error: {
     wrap: 'border-rose-200 bg-white/95 text-zinc-900 dark:border-rose-500/25 dark:bg-zinc-950/95 dark:text-zinc-100',
@@ -38,6 +43,7 @@ export function ToastProvider({ children }) {
   const toast = useMemo(
     () => ({
       success: (title, description) => push('success', title, description),
+      warning: (title, description) => push('warning', title, description),
       error: (title, description) => push('error', title, description),
       info: (title, description) => push('info', title, description),
     }),

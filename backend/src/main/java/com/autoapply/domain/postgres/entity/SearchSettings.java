@@ -33,7 +33,7 @@ public class SearchSettings {
     @Column(name = "platform")
     private List<String> targetPlatforms = new ArrayList<>(List.of("Indeed", "Naukri", "LinkedIn"));
 
-    private int minScore = 70;
+    private int minScore = 50;
     private int maxJobsPerQuery = 10;
     private String experienceLevel = "All";
     private String jobType = "All";

@@ -48,6 +48,35 @@ class AiJobEvaluatorServiceTest {
     }
 
     @Test
+    void matchesDeterministicallyAtFiftyPercentThreshold() {
+        AiJobEvaluatorService service = new AiJobEvaluatorService(
+                aiClientFactory, configurationService, redisTemplate, JsonMapper.builder().build(), botLogService);
+
+        String borderlinePass = """
+                {
+                  "score": 50,
+                  "isMatch": false,
+                  "reason": "Core Java skills match, minor nice-to-have gaps.",
+                  "shouldApprove": false
+                }
+                """;
+        String belowThreshold = """
+                {
+                  "score": 49,
+                  "isMatch": true,
+                  "reason": "Mostly unrelated stack.",
+                  "shouldApprove": false
+                }
+                """;
+
+        AiJobEvaluatorService.JobEvaluationResult pass = service.parseEvaluationJson(borderlinePass, 50);
+        AiJobEvaluatorService.JobEvaluationResult fail = service.parseEvaluationJson(belowThreshold, 50);
+
+        assertTrue(pass.isMatch(), "50% score must satisfy 50% threshold regardless of model boolean");
+        assertFalse(fail.isMatch(), "49% score must not match 50% threshold");
+    }
+
+    @Test
     void fallsBackToDoubtQueueOnMalformedReply() {
         AiJobEvaluatorService service = new AiJobEvaluatorService(
                 aiClientFactory, configurationService, redisTemplate, JsonMapper.builder().build(), botLogService);

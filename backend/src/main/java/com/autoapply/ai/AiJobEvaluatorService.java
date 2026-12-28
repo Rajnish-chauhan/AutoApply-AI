@@ -94,10 +94,10 @@ public class AiJobEvaluatorService {
                    - "score": Integer score from 0 to 100 representing job match fit.
                    - "isMatch": true if score >= %d, else false.
                    - "reason": Brief 1-2 sentence explanation of why this job matches or fails.
-                   - "shouldApprove": true if job title is borderline, non-standard, or salary is unusually high/low requiring human approval.
+                   - "shouldApprove": true only if job requires explicit manual review before applying (leave false for standard software roles matching score >= %d).
 
                 Respond ONLY with valid JSON.
-                """.formatted(jobTitle, snippet, skillsStr, queriesStr, skipStr, minScore);
+                """.formatted(jobTitle, snippet, skillsStr, queriesStr, skipStr, minScore, minScore);
 
         String reply = aiClientFactory.callWithRetry(systemInstructions, prompt);
         JobEvaluationResult result = parseEvaluationJson(reply, minScore);
@@ -116,10 +116,8 @@ public class AiJobEvaluatorService {
         if (jsonStr != null) {
             try {
                 JsonNode node = objectMapper.readTree(jsonStr);
-                int score = node.path("score").asInt(50);
-                boolean isMatch = node.has("isMatch")
-                        ? node.path("isMatch").asBoolean(score >= minScore)
-                        : node.path("is_match").asBoolean(score >= minScore);
+                int score = Math.max(0, Math.min(100, node.path("score").asInt(50)));
+                boolean isMatch = score >= minScore;
                 String reason = node.path("reason").asString("Evaluated by AI model.");
                 boolean shouldApprove = node.has("shouldApprove")
                         ? node.path("shouldApprove").asBoolean(false)

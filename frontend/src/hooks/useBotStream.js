@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { dashboardApi } from '../api/client';
 
 const DEFAULT_METRICS = {
@@ -20,10 +20,15 @@ const DEFAULT_METRICS = {
   platforms: { Indeed: 0, Naukri: 0, LinkedIn: 0, 'Web Search': 0 },
 };
 
-export function useBotStream() {
+export function useBotStream(onApplicationEvent) {
   const [metrics, setMetrics] = useState(DEFAULT_METRICS);
   const [aiStatus, setAiStatus] = useState({ statusText: 'Checking AI...', online: false });
   const [logs, setLogs] = useState([]);
+  const onApplicationRef = useRef(onApplicationEvent);
+
+  useEffect(() => {
+    onApplicationRef.current = onApplicationEvent;
+  }, [onApplicationEvent]);
 
   const refreshAll = useCallback(async () => {
     try {
@@ -77,6 +82,15 @@ export function useBotStream() {
         }));
       } catch {
         // Ignore malformed SSE status frame
+      }
+    });
+    sse.addEventListener('application', (event) => {
+      try {
+        const parsed = JSON.parse(event.data);
+        onApplicationRef.current?.(parsed);
+        void syncNow();
+      } catch {
+        // Ignore malformed SSE application frame
       }
     });
 

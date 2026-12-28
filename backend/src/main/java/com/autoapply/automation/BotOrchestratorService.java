@@ -265,7 +265,13 @@ public class BotOrchestratorService {
 
     private void drainApprovedJobsOnOwnerThread(BrowserContext context) {
         JobApplication queued;
+        Set<String> sessionKeys = new HashSet<>();
         while (stateHolder.isBotRunning() && (queued = approvedJobQueue.poll()) != null) {
+            String key = queued.getId() + "::" + JobApplicationService.normalizeJobSignature(queued.getCompany(), queued.getTitle());
+            if (!sessionKeys.add(key)) {
+                botLogService.info("APPLY", "Skipped duplicate queued approval: " + queued.getTitle() + " at " + queued.getCompany());
+                continue;
+            }
             Page page = context.newPage();
             try {
                 processSingleApply(page, queued);
@@ -278,6 +284,15 @@ public class BotOrchestratorService {
     }
 
     public void applySingleApprovedJobAsync(JobApplication job) {
+        String sig = JobApplicationService.normalizeJobSignature(job.getCompany(), job.getTitle());
+        boolean alreadyQueued = approvedJobQueue.stream().anyMatch(q ->
+                Objects.equals(q.getId(), job.getId())
+                        || (!sig.isBlank() && sig.equals(JobApplicationService.normalizeJobSignature(q.getCompany(), q.getTitle()))));
+        if (alreadyQueued) {
+            botLogService.info("APPLY", "Approved job '" + job.getTitle() + "' is already queued — preventing dual apply.");
+            return;
+        }
+
         if (stateHolder.isBotRunning() && stateHolder.getActiveBrowserContext() != null) {
             approvedJobQueue.offer(job);
             botLogService.info("APPLY", "Queued approved job '" + job.getTitle() + "' for active Playwright session.");
@@ -311,8 +326,10 @@ public class BotOrchestratorService {
         }
 
         if (!authReady || PlaywrightBrowserManager.isHumanGatePresent(page)) {
-            botLogService.warn("APPLY", "Skipped approved job '" + job.getTitle() + "' — manual sign-in or verification required on " + platform + ".");
-            jobApplicationService.updateStatus(job.getId(), "Approval Needed", "Manual sign-in or verification required before applying");
+            String msg = "Manual sign-in or verification required before applying";
+            botLogService.warn("APPLY", "Skipped approved job '" + job.getTitle() + "' — " + msg + " on " + platform + ".");
+            jobApplicationService.updateStatus(job.getId(), "Approval Needed", msg);
+            botLogService.broadcastApplicationEvent("MANUAL_REQUIRED", platform, job.getTitle(), job.getCompany(), job.getMatchScore(), msg, job.getUrl());
             return;
         }
 
@@ -320,7 +337,7 @@ public class BotOrchestratorService {
                 "button#indeedApplyButton, #indeedApplyButton, [data-testid='indeedApplyButton'], " +
                         "button:has-text('Apply now'), button:has-text('Apply with Indeed'), a:has-text('Apply now'), " +
                         "a[href*='applystart'], button:has-text('Apply'), button#apply-button, " +
-                        "button.jobs-apply-button:has-text('Easy Apply')");
+                        "button.jobs-apply-button:has-text('Easy Apply'), button:has-text('Easy Apply')");
         if (applyBtn.count() > 0) {
             applyBtn.first().click();
             PlaywrightBrowserManager.sleepSeconds(3);
@@ -328,12 +345,17 @@ public class BotOrchestratorService {
                     page, job.getTitle(), job.getCompany(), job.getUrl(), platform);
             if (outcome.submitted()) {
                 jobApplicationService.updateStatus(job.getId(), "Applied", "Submitted cleanly from Approval Queue");
+                botLogService.broadcastApplicationEvent("APPLIED", platform, job.getTitle(), job.getCompany(), job.getMatchScore(), outcome.summary(), job.getUrl());
             } else {
-                jobApplicationService.updateStatus(job.getId(), "Approval Needed", "Skipped automatic wait: " + outcome.summary());
+                String msg = "Skipped automatic wait: " + outcome.summary();
+                jobApplicationService.updateStatus(job.getId(), "Approval Needed", msg);
+                botLogService.broadcastApplicationEvent("MANUAL_REQUIRED", platform, job.getTitle(), job.getCompany(), job.getMatchScore(), outcome.summary(), job.getUrl());
             }
         } else {
+            String msg = "Apply button not found automatically — open Career Link manually";
             botLogService.warn("APPLY", "Apply button not found on page for '" + job.getTitle() + "' — skipped automatic wait.");
-            jobApplicationService.updateStatus(job.getId(), "Suggested", "Apply button not found automatically — open Career Link manually");
+            jobApplicationService.updateStatus(job.getId(), "Suggested", msg);
+            botLogService.broadcastApplicationEvent("SUGGESTED", platform, job.getTitle(), job.getCompany(), job.getMatchScore(), msg, job.getUrl());
         }
     }
 }
