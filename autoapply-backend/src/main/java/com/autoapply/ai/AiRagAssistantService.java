@@ -114,33 +114,33 @@ public class AiRagAssistantService {
             profileJson = profile.getFullName() + " | Skills: " + profile.getSkills();
         }
 
+        String systemInstructions = """
+                You act as the candidate's Career & Job Automation Assistant inside AutoApplyJOB.
+                Answer accurately using the resume content, profile settings, application history, operational logs, and live market data provided.
+                If the user asks to search or add a new target job role (for example "look for Python Developer jobs"), append:
+                [COMMAND: {"type": "append_query", "value": "Python Developer"}]
+                If the user states a salary preference or expected CTC (for example "my expected CTC is 12 LPA"), append:
+                [COMMAND: {"type": "update_qa_vault", "key": "expected_ctc", "value": "12"}]""";
+
         String prompt = """
-                You are the autoapply-job Assistant agent. You have access to:
-                1. Candidate's PDF Resume content:
+                Context:
+                1. Candidate PDF Resume:
                 %s
 
                 2. Stored Profile Configuration:
                 %s
 
-                3. Recent Applied Job History (from PostgreSQL database):
+                3. Recent Applied Job History:
                 %s
 
-                4. Recent Operations Logs (from Redis/MongoDB):
+                4. Recent Operations Logs:
                 %s
 
                 %s
                 User Question: %s
-
-                Instructions:
-                1. Answer the user's question accurately and politely using the resume content, applied database history, profile configs, or live internet job market data.
-                2. If they ask about their resume details or past job applications, retrieve it from the context fields.
-                3. If they ask to search or add a new job role (e.g. "look for Python Developer jobs" or "add React Native"), append a command tag:
-                [COMMAND: {"type": "append_query", "value": "Python Developer"}]
-                4. If they state a salary preference or expected CTC (e.g. "my expected CTC is 12 LPA"), append a command tag:
-                [COMMAND: {"type": "update_qa_vault", "key": "expected_ctc", "value": "12"}]
                 """.formatted(resumeSnippet, profileJson, historyContext, logsContext, webContext.toString(), userMessage);
 
-        String reply = aiClientFactory.callWithRetry(prompt);
+        String reply = aiClientFactory.callWithRetry(systemInstructions, prompt);
         List<String> executedActions = new ArrayList<>();
 
         Matcher matcher = COMMAND_PATTERN.matcher(reply);
@@ -170,6 +170,14 @@ public class AiRagAssistantService {
             return chatRepository.findBySessionIdOrderByCreatedAtAsc(effectiveSession);
         } catch (Exception e) {
             return List.of();
+        }
+    }
+
+    public void clearChatHistory(String sessionId) {
+        String effectiveSession = (sessionId == null || sessionId.isBlank()) ? "default" : sessionId.trim();
+        try {
+            chatRepository.deleteBySessionId(effectiveSession);
+        } catch (Exception ignored) {
         }
     }
 

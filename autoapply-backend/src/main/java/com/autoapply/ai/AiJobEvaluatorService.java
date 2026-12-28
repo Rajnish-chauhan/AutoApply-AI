@@ -77,9 +77,9 @@ public class AiJobEvaluatorService {
             }
         }
 
-        String prompt = """
-                You are an expert HR recruiter and AI job matching system.
+        String systemInstructions = "Act as an expert technical recruiter and ATS matching evaluator. Respond ONLY with valid JSON matching the requested schema.";
 
+        String prompt = """
                 Evaluate if this job listing matches the candidate's target profile:
                 Job Title: %s
                 Job Description Snippet:
@@ -99,7 +99,7 @@ public class AiJobEvaluatorService {
                 Respond ONLY with valid JSON.
                 """.formatted(jobTitle, snippet, skillsStr, queriesStr, skipStr, minScore);
 
-        String reply = aiClientFactory.callWithRetry(prompt);
+        String reply = aiClientFactory.callWithRetry(systemInstructions, prompt);
         JobEvaluationResult result = parseEvaluationJson(reply, minScore);
 
         if (redisEnabled) {

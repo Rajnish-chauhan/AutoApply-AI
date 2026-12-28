@@ -1,9 +1,10 @@
 package com.autoapply.ai;
 
-import com.google.genai.Client;
 import com.autoapply.domain.postgres.entity.SearchSettings;
 import com.autoapply.service.BotLogService;
 import com.autoapply.service.ConfigurationService;
+import com.google.genai.Client;
+import com.google.genai.types.HttpOptions;
 import org.springframework.ai.anthropic.AnthropicChatModel;
 import org.springframework.ai.anthropic.AnthropicChatOptions;
 import org.springframework.ai.chat.client.ChatClient;
@@ -30,13 +31,14 @@ import java.util.Map;
 
 /**
  * Spring AI 2.1.1 Dual-Engine Client Factory.
- * Dynamically constructs ChatClient instances at runtime for Local Ollama or Cloud Providers
+ * Dynamically constructs uniform ChatClient instances at runtime for Local Ollama or Cloud Providers
  * (OpenAI, Groq, DeepSeek, Google Gemini, Anthropic Claude, or Custom OpenAI-compatible REST).
  */
 @Component
 public class DynamicAiClientFactory {
 
-    private static final int MAX_RETRIES = 2;
+    private static final int MAX_RETRIES = 1;
+    private static final Duration AI_READ_TIMEOUT = Duration.ofSeconds(180);
 
     private final ConfigurationService configurationService;
     private final BotLogService botLogService;
@@ -71,20 +73,20 @@ public class DynamicAiClientFactory {
             );
         }
 
-        String ollamaBaseUrl = (settings.getOllamaBaseUrl() == null || settings.getOllamaBaseUrl().isBlank())
-                ? "http://127.0.0.1:11434"
-                : settings.getOllamaBaseUrl().trim();
-        String ollamaModel = (settings.getOllamaModel() == null || settings.getOllamaModel().isBlank())
-                ? "qwen2.5:7b"
-                : settings.getOllamaModel().trim();
+        return buildOllamaChatModel(settings.getOllamaBaseUrl(), settings.getOllamaModel());
+    }
 
-        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(
-                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build());
-        requestFactory.setReadTimeout(Duration.ofSeconds(180));
+    public ChatModel buildOllamaChatModel(String rawBaseUrl, String rawModel) {
+        String ollamaBaseUrl = (rawBaseUrl == null || rawBaseUrl.isBlank())
+                ? "http://127.0.0.1:11434"
+                : rawBaseUrl.trim().replaceAll("/+$", "");
+        String ollamaModel = (rawModel == null || rawModel.isBlank())
+                ? "qwen2.5:7b"
+                : rawModel.trim();
 
         OllamaApi ollamaApi = OllamaApi.builder()
                 .baseUrl(ollamaBaseUrl)
-                .restClientBuilder(RestClient.builder().requestFactory(requestFactory))
+                .restClientBuilder(createRestClientBuilder(AI_READ_TIMEOUT))
                 .build();
         OllamaChatOptions options = OllamaChatOptions.builder()
                 .model(ollamaModel)
@@ -114,6 +116,7 @@ public class DynamicAiClientFactory {
         if (baseUrl.contains("generativelanguage.googleapis.com") || presetLower.contains("google")) {
             Client genAiClient = Client.builder()
                     .apiKey(apiKey != null ? apiKey.trim() : "")
+                    .httpOptions(HttpOptions.builder().timeout((int) AI_READ_TIMEOUT.toMillis()).build())
                     .build();
             GoogleGenAiChatOptions options = GoogleGenAiChatOptions.builder()
                     .model(modelName)
@@ -132,6 +135,7 @@ public class DynamicAiClientFactory {
                     .apiKey(apiKey != null ? apiKey.trim() : "")
                     .model(modelName)
                     .maxTokens(1024)
+                    .timeout(AI_READ_TIMEOUT)
                     .build();
             return AnthropicChatModel.builder()
                     .options(options)
@@ -148,6 +152,7 @@ public class DynamicAiClientFactory {
             DeepSeekApi deepSeekApi = DeepSeekApi.builder()
                     .baseUrl(dsBaseUrl)
                     .apiKey(apiKey != null ? apiKey.trim() : "")
+                    .restClientBuilder(createRestClientBuilder(AI_READ_TIMEOUT))
                     .build();
             DeepSeekChatOptions options = DeepSeekChatOptions.builder()
                     .model(modelName)
@@ -164,7 +169,7 @@ public class DynamicAiClientFactory {
                 .baseUrl(normalizeOpenAiBaseUrl(baseUrl))
                 .model(modelName)
                 .temperature(0.3)
-                .timeout(Duration.ofSeconds(30));
+                .timeout(AI_READ_TIMEOUT);
 
         if (useBasicAuth) {
             String token = Base64.getEncoder().encodeToString(
@@ -185,16 +190,17 @@ public class DynamicAiClientFactory {
         return callWithRetry(null, prompt);
     }
 
-    public String callWithRetry(String systemPrompt, String userPrompt) {
+    public String callWithRetry(String taskSystemPrompt, String userPrompt) {
+        String effectiveSystemPrompt = SystemPrompts.compose(taskSystemPrompt);
         Exception lastEx = null;
         for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
             try {
                 ChatClient client = createActiveChatClient();
-                ChatClient.ChatClientRequestSpec spec = client.prompt();
-                if (systemPrompt != null && !systemPrompt.isBlank()) {
-                    spec = spec.system(systemPrompt);
-                }
-                String content = spec.user(userPrompt).call().content();
+                String content = client.prompt()
+                        .system(effectiveSystemPrompt)
+                        .user(userPrompt)
+                        .call()
+                        .content();
                 return content != null ? content.trim() : "";
             } catch (Exception e) {
                 lastEx = e;
@@ -213,6 +219,18 @@ public class DynamicAiClientFactory {
         return "AI Service unavailable: " + err;
     }
 
+    public String testOllamaConnection(String baseUrl, String model) {
+        ChatModel chatModel = buildOllamaChatModel(baseUrl, model);
+        String response = ChatClient.builder(chatModel)
+                .build()
+                .prompt()
+                .system(SystemPrompts.AUTOAPPLY_IDENTITY)
+                .user("Confirm you are ready in one short sentence.")
+                .call()
+                .content();
+        return response != null ? response.trim() : "Connected";
+    }
+
     public String testCloudConnection(
             String preset,
             String baseUrl,
@@ -225,10 +243,18 @@ public class DynamicAiClientFactory {
         String response = ChatClient.builder(chatModel)
                 .build()
                 .prompt()
-                .user("Reply with exactly: OK")
+                .system(SystemPrompts.AUTOAPPLY_IDENTITY)
+                .user("Confirm you are ready in one short sentence.")
                 .call()
                 .content();
-        return response != null ? response.trim() : "OK";
+        return response != null ? response.trim() : "Connected";
+    }
+
+    private RestClient.Builder createRestClientBuilder(Duration readTimeout) {
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build());
+        requestFactory.setReadTimeout(readTimeout);
+        return RestClient.builder().requestFactory(requestFactory);
     }
 
     private String normalizeOpenAiBaseUrl(String baseUrl) {

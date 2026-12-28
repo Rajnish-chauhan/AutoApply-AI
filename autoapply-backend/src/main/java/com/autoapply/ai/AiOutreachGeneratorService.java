@@ -144,7 +144,8 @@ public class AiOutreachGeneratorService {
                 "Demonstrated proficiency in rapid learning and adapting to modern software frameworks."
         );
 
-        String reply = aiClientFactory.callWithRetry(prompt);
+        String reply = aiClientFactory.callWithRetry(
+                "Act as an expert resume writer and ATS specialist. Respond ONLY with valid JSON.", prompt);
         String jsonStr = AiJobEvaluatorService.extractJsonObject(reply);
         if (jsonStr != null) {
             try {

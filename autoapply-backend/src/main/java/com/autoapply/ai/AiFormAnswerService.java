@@ -28,9 +28,10 @@ public class AiFormAnswerService {
         CandidateQaVault qa = cand.getQaVault();
         String skills = String.join(", ", cand.getSkills());
 
+        String systemInstructions = "Respond ONLY with the concise answer for the application form field, or exact word UNSURE if unknown.";
+
         String prompt = """
-                You are an expert job application assistant. Answer the following job application form question
-                for the candidate. Give ONLY the answer text, nothing else. Be concise and professional.
+                Answer the following job application form question for the candidate.
 
                 Candidate Profile:
                 - Name: %s
@@ -61,7 +62,7 @@ public class AiFormAnswerService {
                 qa.getWorkAuthorization(), qa.getWillingToRelocate(),
                 jobTitle, company, questionText);
 
-        String reply = aiClientFactory.callWithRetry(prompt);
+        String reply = aiClientFactory.callWithRetry(systemInstructions, prompt);
         if (reply == null || reply.isBlank() || reply.startsWith("AI Service unavailable")) {
             return Optional.empty();
         }
