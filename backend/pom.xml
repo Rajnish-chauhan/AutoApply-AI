@@ -14,7 +14,7 @@
     <groupId>com.autoapply</groupId>
     <artifactId>autoapply-backend</artifactId>
     <version>1.0.0</version>
-    <name>AutoApplyJOB</name>
+    <name>AutoApply AI</name>
     <description>Autonomous AI Job Search, ATS Autofill, and Outreach Assistant (Spring Boot 4 + Spring AI 2 + Polyglot Persistence)</description>
 
     <properties>

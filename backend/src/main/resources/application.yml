@@ -1,6 +1,6 @@
 spring:
   application:
-    name: autoapply-job
+    name: autoapply-ai
 
   config:
     import:

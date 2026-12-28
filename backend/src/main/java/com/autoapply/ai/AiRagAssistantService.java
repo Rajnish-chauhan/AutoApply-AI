@@ -116,7 +116,7 @@ public class AiRagAssistantService {
         }
 
         String systemInstructions = """
-                You act as the candidate's Career & Job Automation Assistant inside AutoApplyJOB.
+                You act as the candidate's Career & Job Automation Assistant inside AutoApply AI.
                 Answer accurately using the resume content, profile settings, application history, operational logs, and live market data provided.
                 If the user asks to search or add a new target job role (for example "look for Python Developer jobs"), append:
                 [COMMAND: {"type": "append_query", "value": "Python Developer"}]

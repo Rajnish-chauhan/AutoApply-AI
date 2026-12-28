@@ -29,10 +29,10 @@ public class WebConfig implements WebMvcConfigurer {
     public OpenAPI autoApplyOpenApi() {
         return new OpenAPI()
                 .info(new Info()
-                        .title("autoapply-job API")
+                        .title("AutoApply AI API")
                         .version("1.0.0")
                         .description("Autonomous Job Search, Spring AI Evaluation, ATS Autofill & Recruiter Outreach Platform")
-                        .contact(new Contact().name("autoapply-job"))
+                        .contact(new Contact().name("Rajnish Chauhan").url("https://rajnishsystems.in"))
                         .license(new License().name("MIT")));
     }
 }

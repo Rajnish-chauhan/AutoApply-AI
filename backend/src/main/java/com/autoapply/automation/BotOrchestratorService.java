@@ -95,7 +95,7 @@ public class BotOrchestratorService {
 
     private void runBotLoop() {
         stateHolder.setBotThread(Thread.currentThread());
-        botLogService.info("BOT", "Starting autoapply-job Autonomous Job Bot Loop...");
+        botLogService.info("BOT", "Starting AutoApply AI Autonomous Job Bot Loop...");
         jobApplicationService.warmUrlCache();
 
         try (Playwright playwright = Playwright.create();
