@@ -1,0 +1,68 @@
+package com.jobpilot.automation;
+
+import com.microsoft.playwright.BrowserContext;
+import org.springframework.stereotype.Component;
+
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Thread-safe runtime state holder for bot execution lifecycle.
+ */
+@Component
+public class BotStateHolder {
+
+    private final AtomicBoolean botRunning = new AtomicBoolean(false);
+    private final AtomicBoolean botPaused = new AtomicBoolean(false);
+    private final AtomicBoolean trackerRunning = new AtomicBoolean(false);
+    private final AtomicReference<String> currentStatus = new AtomicReference<>("Idle");
+    private final AtomicReference<BrowserContext> activeBrowserContext = new AtomicReference<>();
+
+    public boolean isBotRunning() {
+        return botRunning.get();
+    }
+
+    public boolean compareAndSetRunning(boolean expect, boolean update) {
+        return botRunning.compareAndSet(expect, update);
+    }
+
+    public void setBotRunning(boolean running) {
+        botRunning.set(running);
+    }
+
+    public boolean isBotPaused() {
+        return botPaused.get();
+    }
+
+    public void setBotPaused(boolean paused) {
+        botPaused.set(paused);
+    }
+
+    public String getCurrentStatus() {
+        return currentStatus.get();
+    }
+
+    public void setCurrentStatus(String status) {
+        currentStatus.set(status);
+    }
+
+    public BrowserContext getActiveBrowserContext() {
+        return activeBrowserContext.get();
+    }
+
+    public void setActiveBrowserContext(BrowserContext context) {
+        activeBrowserContext.set(context);
+    }
+
+    public boolean tryStartTracker() {
+        return trackerRunning.compareAndSet(false, true);
+    }
+
+    public void finishTracker() {
+        trackerRunning.set(false);
+    }
+
+    public boolean isTrackerRunning() {
+        return trackerRunning.get();
+    }
+}
