@@ -1,7 +1,6 @@
 package com.autoapply.web.controller;
 
 import com.autoapply.domain.mongo.document.ResumeDocument;
-import com.autoapply.domain.mongo.repository.ResumeDocumentRepository;
 import com.autoapply.domain.postgres.entity.CandidateProfile;
 import com.autoapply.domain.postgres.entity.CandidateQaVault;
 import com.autoapply.service.BotLogService;
@@ -13,9 +12,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.Map;
 
 @RestController
@@ -24,19 +25,16 @@ public class ProfileController {
 
     private final ConfigurationService configurationService;
     private final ResumeParserService resumeParserService;
-    private final ResumeDocumentRepository resumeDocumentRepository;
     private final BotLogService botLogService;
     private final Path uploadsDir;
 
     public ProfileController(
             ConfigurationService configurationService,
             ResumeParserService resumeParserService,
-            ResumeDocumentRepository resumeDocumentRepository,
             BotLogService botLogService,
             @Value("${autoapply.storage.uploads-dir:./uploads}") String uploadsDir) {
         this.configurationService = configurationService;
         this.resumeParserService = resumeParserService;
-        this.resumeDocumentRepository = resumeDocumentRepository;
         this.botLogService = botLogService;
         this.uploadsDir = Paths.get(uploadsDir).toAbsolutePath().normalize();
     }
@@ -44,11 +42,7 @@ public class ProfileController {
     @GetMapping
     public Map<String, Object> getProfile() {
         CandidateProfile profile = configurationService.getOrCreateProfile();
-        ResumeDocument resumeDoc = null;
-        try {
-            resumeDoc = resumeDocumentRepository.findTopByCandidateIdOrderByParsedAtDesc(profile.getId()).orElse(null);
-        } catch (Exception ignored) {
-        }
+        ResumeDocument resumeDoc = resumeParserService.getLatestParsedResume(profile);
         return Map.of(
                 "profile", profile,
                 "parsedResume", resumeDoc != null
@@ -105,23 +99,31 @@ public class ProfileController {
             throw new IllegalArgumentException("Only PDF resume files are supported.");
         }
 
+        String safeName = Paths.get(original).getFileName().toString().replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (safeName.isBlank()) {
+            safeName = "resume.pdf";
+        }
+        Path target = uploadsDir.resolve(safeName).normalize();
+
         try {
             Files.createDirectories(uploadsDir);
-            String safeName = original.replaceAll("[^a-zA-Z0-9._-]", "_");
-            Path target = uploadsDir.resolve(safeName);
-            file.transferTo(target);
+            try (InputStream in = file.getInputStream()) {
+                Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
+            }
 
             CandidateProfile profile = configurationService.getOrCreateProfile();
+            ResumeDocument parsed = resumeParserService.parseAndPersist(profile.getId(), target);
             profile.setResumePath(target.toString());
             configurationService.saveProfile(profile);
 
-            ResumeDocument parsed = resumeParserService.parseAndPersist(profile.getId(), target);
             return Map.of(
                     "resumePath", target.toString(),
                     "fileName", parsed.getFileName(),
                     "pageCount", parsed.getPageCount(),
                     "preview", parsed.getRawText().substring(0, Math.min(parsed.getRawText().length(), 500))
             );
+        } catch (IllegalArgumentException e) {
+            throw e;
         } catch (Exception e) {
             throw new IllegalStateException("Failed to upload and parse resume: " + e.getMessage(), e);
         }

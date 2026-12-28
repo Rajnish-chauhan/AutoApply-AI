@@ -5,19 +5,30 @@ import com.autoapply.domain.mongo.repository.BotLogDocumentRepository;
 import com.autoapply.domain.mongo.repository.ResumeDocumentRepository;
 import com.autoapply.domain.mongo.repository.ScrapedJobDocumentRepository;
 import org.junit.jupiter.api.Test;
+import org.openpdf.text.Document;
+import org.openpdf.text.Paragraph;
+import org.openpdf.text.pdf.PdfWriter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.io.ByteArrayOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -263,5 +274,47 @@ class AutoApplyContextAndApiIntegrationTest {
         mockMvc.perform(delete("/api/contacts/drafts/" + createdId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.deleted").value(true));
+    }
+
+    @Test
+    void uploadsValidPdfResumeAndRejectsInvalidFiles() throws Exception {
+        ByteArrayOutputStream pdfOut = new ByteArrayOutputStream();
+        try (Document pdfDoc = new Document()) {
+            PdfWriter.getInstance(pdfDoc, pdfOut);
+            pdfDoc.open();
+            pdfDoc.add(new Paragraph("Rajnish Chauhan - Senior Java Spring Boot Developer"));
+        }
+
+        MockMultipartFile pdfFile = new MockMultipartFile(
+                "file",
+                "integration-test-resume.pdf",
+                MediaType.APPLICATION_PDF_VALUE,
+                pdfOut.toByteArray());
+
+        Path uploaded = Paths.get("./target/test-uploads/integration-test-resume.pdf").toAbsolutePath().normalize();
+        try {
+            mockMvc.perform(multipart("/api/profile/resume/upload").file(pdfFile))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.fileName").value("integration-test-resume.pdf"))
+                    .andExpect(jsonPath("$.pageCount").value(1))
+                    .andExpect(jsonPath("$.preview", containsString("Rajnish Chauhan")));
+
+            mockMvc.perform(get("/api/profile"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.parsedResume.fileName").value("integration-test-resume.pdf"))
+                    .andExpect(jsonPath("$.parsedResume.pageCount").value(1));
+        } finally {
+            Files.deleteIfExists(uploaded);
+        }
+
+        MockMultipartFile badFile = new MockMultipartFile(
+                "file",
+                "notes.txt",
+                MediaType.TEXT_PLAIN_VALUE,
+                "not a pdf".getBytes());
+
+        mockMvc.perform(multipart("/api/profile/resume/upload").file(badFile))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid Request"));
     }
 }
