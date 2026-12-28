@@ -65,9 +65,7 @@ export const profileApi = {
   uploadResume: (file) => {
     const formData = new FormData();
     formData.append('file', file);
-    return api.post('/profile/resume/upload', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    }).then((r) => r.data);
+    return api.post('/profile/resume/upload', formData).then((r) => r.data);
   },
 };
 

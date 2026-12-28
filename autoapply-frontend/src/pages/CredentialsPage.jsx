@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  ShieldCheck,
   Eye,
   EyeOff,
   Link2,
@@ -157,7 +156,7 @@ export function CredentialsPage() {
       });
       syncLoadedData(saved);
       setPasswords({ indeedPassword: '', naukriPassword: '', linkedinPassword: '', smtpPassword: '' });
-      toast.success('Connected accounts saved', 'All credentials are encrypted with AES-256-GCM at rest.');
+      toast.success('Connected accounts saved', 'Account and email credentials updated.');
     } catch (err) {
       toast.error('Failed to save accounts', err.response?.data?.detail || err.message);
     } finally {
@@ -236,12 +235,6 @@ export function CredentialsPage() {
       <StickyPageHeader
         title="Connected Accounts"
         icon={Link2}
-        meta={
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-            AES-256-GCM encrypted at rest
-          </p>
-        }
         saveLabel="Save Credentials"
         saving={saving}
         dirty={dirty}

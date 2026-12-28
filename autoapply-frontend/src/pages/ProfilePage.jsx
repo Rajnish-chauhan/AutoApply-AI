@@ -86,6 +86,7 @@ export function ProfilePage() {
 
   const handleUploadResume = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setUploading(true);
     try {
@@ -226,7 +227,13 @@ export function ProfilePage() {
                 <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-zinc-200 bg-zinc-100 hover:bg-zinc-200 text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-100 text-xs font-medium cursor-pointer shrink-0 transition-colors">
                   <Upload className="w-3.5 h-3.5" />
                   {uploading ? 'Parsing...' : 'Upload PDF'}
-                  <input type="file" accept="application/pdf" onChange={handleUploadResume} className="hidden" />
+                  <input
+                    type="file"
+                    accept="application/pdf"
+                    disabled={uploading}
+                    onChange={handleUploadResume}
+                    className="hidden"
+                  />
                 </label>
               </div>
             </Field>
