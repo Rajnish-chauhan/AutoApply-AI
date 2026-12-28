@@ -1,4 +1,4 @@
-# AutoApply AI (`AutoApplyJOB`)
+# AutoApply-AI
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-25_LTS-orange.svg)](#tech-stack)
@@ -119,7 +119,7 @@ flowchart LR
 ## Repository Structure
 
 ```text
-AutoApplyJOB/
+AutoApply-AI/
 ├── backend/
 │   ├── .env.example                         # Backend environment variables template
 │   ├── pom.xml                              # Spring Boot 4.2.1, Spring AI 2.1.1, Java 25 dependencies
