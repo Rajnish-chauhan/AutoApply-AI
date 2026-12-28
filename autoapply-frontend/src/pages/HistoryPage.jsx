@@ -73,18 +73,18 @@ export function HistoryPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-zinc-50 inline-flex items-center gap-2.5">
-            <ClipboardList className="w-5 h-5 text-zinc-400 shrink-0" />
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50 inline-flex items-center gap-2.5">
+            <ClipboardList className="w-5 h-5 text-zinc-500 dark:text-zinc-400 shrink-0" />
             <span>Applications</span>
           </h1>
-          <p className="text-xs text-zinc-400 mt-0.5 tabular-nums">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-nums">
             {filtered.length} / {rows.length}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-56">
-            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-2.5" />
+            <Search className="w-3.5 h-3.5 text-zinc-400 dark:text-zinc-500 absolute left-3 top-2.5" />
             <Input
               type="text"
               value={search}
@@ -103,7 +103,7 @@ export function HistoryPage() {
           </Button>
           <a
             href={jobsApi.exportCsvUrl}
-            className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md bg-zinc-50 text-zinc-950 hover:bg-zinc-200 text-xs font-medium transition-colors"
+            className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md bg-zinc-900 text-zinc-50 hover:bg-zinc-800 dark:bg-zinc-50 dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-colors"
           >
             <Download className="w-3.5 h-3.5" />
             Export CSV
@@ -119,8 +119,8 @@ export function HistoryPage() {
             onClick={() => setStatusFilter(filter)}
             className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer border ${
               statusFilter === filter
-                ? 'bg-zinc-800 text-zinc-50 border-zinc-600'
-                : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:text-zinc-200'
+                ? 'bg-zinc-900 text-zinc-50 border-zinc-900 dark:bg-zinc-800 dark:text-zinc-50 dark:border-zinc-600'
+                : 'bg-white text-zinc-600 border-zinc-200 hover:text-zinc-950 dark:bg-zinc-950 dark:text-zinc-400 dark:border-zinc-800 dark:hover:text-zinc-200'
             }`}
           >
             {filter}
@@ -133,7 +133,7 @@ export function HistoryPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-zinc-800 text-xs font-medium text-zinc-400 bg-zinc-950">
+                <tr className="border-b border-zinc-200 text-xs font-medium text-zinc-500 bg-zinc-50 dark:border-zinc-800 dark:text-zinc-400 dark:bg-zinc-950">
                   <th className="py-2.5 px-4">Company</th>
                   <th className="py-2.5 px-4">Role</th>
                   <th className="py-2.5 px-4">Platform</th>
@@ -142,7 +142,7 @@ export function HistoryPage() {
                   <th className="py-2.5 px-4">Date</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-800/70 text-sm">
+              <tbody className="divide-y divide-zinc-200/80 dark:divide-zinc-800/70 text-sm">
                 {filtered.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-12 text-center text-zinc-500 text-xs">
@@ -151,31 +151,31 @@ export function HistoryPage() {
                   </tr>
                 ) : (
                   filtered.map((row) => (
-                    <tr key={row.id} className="hover:bg-zinc-900/60 transition-colors">
-                      <td className="py-3 px-4 font-medium text-zinc-100">{row.company}</td>
-                      <td className="py-3 px-4 text-zinc-300">
+                    <tr key={row.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-900/60 transition-colors">
+                      <td className="py-3 px-4 font-medium text-zinc-900 dark:text-zinc-100">{row.company}</td>
+                      <td className="py-3 px-4 text-zinc-700 dark:text-zinc-300">
                         {row.url ? (
                           <a
                             href={row.url}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1 hover:text-zinc-50 hover:underline"
+                            className="inline-flex items-center gap-1 hover:text-zinc-950 dark:hover:text-zinc-50 hover:underline"
                           >
                             <span>{row.title}</span>
-                            <ExternalLink className="w-3 h-3 text-zinc-500" />
+                            <ExternalLink className="w-3 h-3 text-zinc-400 dark:text-zinc-500" />
                           </a>
                         ) : (
                           row.title
                         )}
                       </td>
-                      <td className="py-3 px-4 text-xs text-zinc-400">{row.platform}</td>
+                      <td className="py-3 px-4 text-xs text-zinc-500 dark:text-zinc-400">{row.platform}</td>
                       <td className="py-3 px-4">
                         <StatusBadge status={row.status} />
                       </td>
-                      <td className="py-3 px-4 text-xs text-zinc-400 max-w-xs truncate" title={row.detail}>
+                      <td className="py-3 px-4 text-xs text-zinc-500 dark:text-zinc-400 max-w-xs truncate" title={row.detail}>
                         {row.detail || '—'}
                       </td>
-                      <td className="py-3 px-4 text-xs text-zinc-400 whitespace-nowrap tabular-nums">
+                      <td className="py-3 px-4 text-xs text-zinc-500 dark:text-zinc-400 whitespace-nowrap tabular-nums">
                         {row.createdAt ? new Date(row.createdAt).toLocaleString() : '—'}
                       </td>
                     </tr>

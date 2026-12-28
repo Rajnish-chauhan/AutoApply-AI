@@ -38,7 +38,7 @@ export function ProfilePage() {
 
   if (!profile) {
     return (
-      <div className="rounded-lg border border-zinc-800 bg-[#111114] p-6 text-sm text-zinc-400">
+      <div className="rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111114] p-6 text-sm text-zinc-500 dark:text-zinc-400">
         Loading candidate profile...
       </div>
     );
@@ -171,8 +171,8 @@ export function ProfilePage() {
                     onClick={() => updateProfile({ countryCode: code })}
                     className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
                       profile.countryCode === code
-                        ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
-                        : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                        ? 'border-zinc-900 bg-zinc-900 text-zinc-50 dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100'
+                        : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-200'
                     }`}
                   >
                     {code}
@@ -223,7 +223,7 @@ export function ProfilePage() {
                   className="flex-1"
                   placeholder="Upload PDF or enter local path"
                 />
-                <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs font-medium cursor-pointer shrink-0 transition-colors">
+                <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-zinc-200 bg-zinc-100 hover:bg-zinc-200 text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-100 text-xs font-medium cursor-pointer shrink-0 transition-colors">
                   <Upload className="w-3.5 h-3.5" />
                   {uploading ? 'Parsing...' : 'Upload PDF'}
                   <input type="file" accept="application/pdf" onChange={handleUploadResume} className="hidden" />
@@ -233,14 +233,14 @@ export function ProfilePage() {
           </div>
 
           {parsedResume?.fileName && (
-            <div className="rounded-md border border-zinc-800 bg-zinc-950 p-3.5 text-xs space-y-1.5">
-              <div className="flex items-center gap-2 font-medium text-emerald-400">
+            <div className="rounded-md border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 p-3.5 text-xs space-y-1.5">
+              <div className="flex items-center gap-2 font-medium text-emerald-600 dark:text-emerald-400">
                 <FileCheck className="w-4 h-4 shrink-0" />
                 <span>
                   Indexed Resume: {parsedResume.fileName} ({parsedResume.pageCount} pages)
                 </span>
               </div>
-              <p className="text-zinc-400 leading-relaxed line-clamp-2">{parsedResume.preview}</p>
+              <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed line-clamp-2">{parsedResume.preview}</p>
             </div>
           )}
         </CardContent>

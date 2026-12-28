@@ -4,19 +4,19 @@ import { ToastContext } from './toastContext';
 
 const STYLES = {
   success: {
-    wrap: 'border-emerald-500/25 bg-zinc-950/95 text-zinc-100',
+    wrap: 'border-emerald-200 bg-white/95 text-zinc-900 dark:border-emerald-500/25 dark:bg-zinc-950/95 dark:text-zinc-100',
     icon: CheckCircle2,
-    iconClass: 'text-emerald-400',
+    iconClass: 'text-emerald-600 dark:text-emerald-400',
   },
   error: {
-    wrap: 'border-rose-500/25 bg-zinc-950/95 text-zinc-100',
+    wrap: 'border-rose-200 bg-white/95 text-zinc-900 dark:border-rose-500/25 dark:bg-zinc-950/95 dark:text-zinc-100',
     icon: AlertCircle,
-    iconClass: 'text-rose-400',
+    iconClass: 'text-rose-600 dark:text-rose-400',
   },
   info: {
-    wrap: 'border-zinc-700 bg-zinc-950/95 text-zinc-100',
+    wrap: 'border-zinc-200 bg-white/95 text-zinc-900 dark:border-zinc-700 dark:bg-zinc-950/95 dark:text-zinc-100',
     icon: Info,
-    iconClass: 'text-zinc-300',
+    iconClass: 'text-zinc-600 dark:text-zinc-300',
   },
 };
 
@@ -61,15 +61,15 @@ export function ToastProvider({ children }) {
             >
               <Icon className={`w-4 h-4 shrink-0 mt-0.5 ${style.iconClass}`} />
               <div className="flex-1 min-w-0">
-                <p className="text-xs font-semibold text-zinc-100 leading-snug">{item.title}</p>
+                <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 leading-snug">{item.title}</p>
                 {item.description && (
-                  <p className="text-xs text-zinc-400 mt-0.5 leading-snug break-words">{item.description}</p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-snug break-words">{item.description}</p>
                 )}
               </div>
               <button
                 type="button"
                 onClick={() => dismiss(item.id)}
-                className="text-zinc-500 hover:text-zinc-200 transition-colors cursor-pointer"
+                className="text-zinc-400 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-200 transition-colors cursor-pointer"
                 aria-label="Dismiss notification"
               >
                 <X className="w-3.5 h-3.5" />

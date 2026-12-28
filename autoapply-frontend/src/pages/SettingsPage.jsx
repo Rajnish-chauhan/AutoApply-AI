@@ -11,12 +11,15 @@ import {
   Search,
   MapPin,
   ShieldCheck,
+  Monitor,
 } from 'lucide-react';
 import { settingsApi } from '../api/client';
 import { serializeSnapshot, hasUnsavedChanges } from '../utils/formState';
+import { useTheme } from '../components/ui/themeContext';
+import { ThemeToggle } from '../components/common/ThemeToggle';
 import { TagChipInput } from '../components/common/TagChipInput';
 import { Button } from '../components/ui/Button';
-import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
 import { Field, Input, Select } from '../components/ui/Input';
 import { Switch } from '../components/ui/Switch';
 import { Badge } from '../components/ui/Badge';
@@ -54,6 +57,7 @@ function detectPresetFromKey(cleanKey) {
 
 export function SettingsPage({ refreshAll }) {
   const toast = useToast();
+  const { resolvedTheme } = useTheme();
   const [form, setForm] = useState(null);
   const [locations, setLocations] = useState({});
   const [country, setCountry] = useState('India');
@@ -98,7 +102,7 @@ export function SettingsPage({ refreshAll }) {
 
   if (!form) {
     return (
-      <div className="rounded-lg border border-zinc-800 bg-[#111114] p-6 text-sm text-zinc-400">
+      <div className="rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111114] p-6 text-sm text-zinc-500 dark:text-zinc-400">
         Loading workspace preferences...
       </div>
     );
@@ -342,7 +346,7 @@ export function SettingsPage({ refreshAll }) {
           <CardTitle icon={Bot}>AI Engine &amp; Model</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid grid-cols-2 gap-1 rounded-md border border-zinc-800 bg-zinc-950 p-1 max-w-md">
+          <div className="grid grid-cols-2 gap-1 rounded-md border border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950 p-1 max-w-md">
             {[
               { id: 'local', label: 'Local Ollama' },
               { id: 'cloud', label: 'Cloud AI / API Key' },
@@ -356,8 +360,8 @@ export function SettingsPage({ refreshAll }) {
                 }}
                 className={`py-1.5 px-3 rounded-sm text-xs font-medium transition-colors cursor-pointer ${
                   form.aiProvider === opt.id
-                    ? 'bg-zinc-800 text-zinc-50'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
+                    : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-200'
                 }`}
               >
                 {opt.label}
@@ -422,7 +426,7 @@ export function SettingsPage({ refreshAll }) {
                 </Field>
               </div>
 
-              <div className="grid grid-cols-2 gap-1 rounded-md border border-zinc-800 bg-zinc-950 p-1 max-w-md">
+              <div className="grid grid-cols-2 gap-1 rounded-md border border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950 p-1 max-w-md">
                 {[
                   { id: 'api_key', label: 'API Key / Bearer Token' },
                   { id: 'user_pass', label: 'Basic Auth' },
@@ -433,8 +437,8 @@ export function SettingsPage({ refreshAll }) {
                     onClick={() => updateForm({ cloudAiAuthType: auth.id })}
                     className={`py-1.5 px-3 rounded-sm text-xs font-medium transition-colors cursor-pointer ${
                       form.cloudAiAuthType === auth.id
-                        ? 'bg-zinc-800 text-zinc-50'
-                        : 'text-zinc-400 hover:text-zinc-200'
+                        ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
+                        : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-200'
                     }`}
                   >
                     {auth.label}
@@ -462,7 +466,7 @@ export function SettingsPage({ refreshAll }) {
                     <button
                       type="button"
                       onClick={() => setShowCloudSecret((s) => !s)}
-                      className="absolute right-2.5 top-2.5 text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                      className="absolute right-2.5 top-2.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
                       aria-label={showCloudSecret ? 'Hide secret' : 'Show secret'}
                     >
                       {showCloudSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -507,14 +511,14 @@ export function SettingsPage({ refreshAll }) {
             <div
               className={`flex items-start gap-2.5 rounded-md border px-3.5 py-2.5 text-xs ${
                 testBanner.ok
-                  ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-200'
-                  : 'border-rose-500/20 bg-rose-500/10 text-rose-200'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-200'
+                  : 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-200'
               }`}
             >
               {testBanner.ok ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400 mt-0.5" />
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400 mt-0.5" />
               ) : (
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
               )}
               <span className="leading-relaxed break-words">{testBanner.text}</span>
             </div>
@@ -626,7 +630,7 @@ export function SettingsPage({ refreshAll }) {
           <CardTitle icon={ShieldCheck}>Safety &amp; Job Portals</CardTitle>
         </CardHeader>
         <CardContent className="space-y-5">
-          <div className="rounded-md border border-zinc-800 bg-zinc-950/60 p-3.5">
+          <div className="rounded-md border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950/60 p-3.5">
             <Switch
               checked={Boolean(form.safeMode)}
               onChange={(checked) => updateForm({ safeMode: checked })}
@@ -711,7 +715,7 @@ export function SettingsPage({ refreshAll }) {
           </div>
 
           <div className="space-y-2">
-            <span className="block text-xs font-medium text-zinc-300">Enabled Platforms</span>
+            <span className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">Enabled Platforms</span>
             <div className="flex flex-wrap gap-2">
               {['Indeed', 'Naukri', 'LinkedIn'].map((plat) => {
                 const active = form.targetPlatforms.includes(plat);
@@ -722,8 +726,8 @@ export function SettingsPage({ refreshAll }) {
                     onClick={() => togglePlatform(plat)}
                     className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                       active
-                        ? 'border-zinc-400 bg-zinc-800 text-zinc-50'
-                        : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+                        ? 'border-zinc-900 bg-zinc-900 text-zinc-50 dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-50'
+                        : 'border-zinc-200 bg-white text-zinc-600 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-200'
                     }`}
                   >
                     {plat}
@@ -732,6 +736,18 @@ export function SettingsPage({ refreshAll }) {
               })}
             </div>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle icon={Monitor}>Appearance</CardTitle>
+          <CardDescription>
+            Choose Light, Dark, or follow your System preference automatically ({resolvedTheme === 'dark' ? 'Dark' : 'Light'} active).
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ThemeToggle />
         </CardContent>
       </Card>
     </form>

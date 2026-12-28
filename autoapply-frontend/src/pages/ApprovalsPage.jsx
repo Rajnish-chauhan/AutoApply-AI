@@ -65,26 +65,26 @@ export function ApprovalsPage({ refreshAll }) {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold tracking-tight text-zinc-50 inline-flex items-center gap-2.5">
-        <ShieldAlert className="w-5 h-5 text-zinc-400 shrink-0" />
+      <h1 className="text-xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50 inline-flex items-center gap-2.5">
+        <ShieldAlert className="w-5 h-5 text-zinc-500 dark:text-zinc-400 shrink-0" />
         <span>Review Queue</span>
       </h1>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <Card className="lg:col-span-6 overflow-hidden flex flex-col h-[580px]">
-          <CardHeader className="border-b border-zinc-800/80 pb-3">
+          <CardHeader className="border-b border-zinc-200 dark:border-zinc-800/80 pb-3">
             <CardTitle icon={Clock}>Pending ({queue.length})</CardTitle>
           </CardHeader>
           <div className="flex-1 overflow-y-auto">
             <table className="w-full text-left border-collapse">
-              <thead className="sticky top-0 bg-zinc-950 border-b border-zinc-800 text-xs font-medium text-zinc-400">
+              <thead className="sticky top-0 bg-zinc-50 border-b border-zinc-200 text-xs font-medium text-zinc-500 dark:bg-zinc-950 dark:border-zinc-800 dark:text-zinc-400">
                 <tr>
                   <th className="py-2.5 px-4">Company</th>
                   <th className="py-2.5 px-4">Role</th>
                   <th className="py-2.5 px-4">Match</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-800/70 text-sm">
+              <tbody className="divide-y divide-zinc-200/80 dark:divide-zinc-800/70 text-sm">
                 {queue.length === 0 ? (
                   <tr>
                     <td colSpan={3} className="py-12 text-center text-zinc-500 text-xs">
@@ -97,11 +97,13 @@ export function ApprovalsPage({ refreshAll }) {
                       key={job.id}
                       onClick={() => setSelected(job)}
                       className={`cursor-pointer transition-colors ${
-                        selected?.id === job.id ? 'bg-zinc-800/90' : 'hover:bg-zinc-900/70'
+                        selected?.id === job.id
+                          ? 'bg-zinc-100 dark:bg-zinc-800/90'
+                          : 'hover:bg-zinc-50 dark:hover:bg-zinc-900/70'
                       }`}
                     >
-                      <td className="py-3 px-4 font-medium text-zinc-100">{job.company}</td>
-                      <td className="py-3 px-4 text-zinc-300">{job.title}</td>
+                      <td className="py-3 px-4 font-medium text-zinc-900 dark:text-zinc-100">{job.company}</td>
+                      <td className="py-3 px-4 text-zinc-700 dark:text-zinc-300">{job.title}</td>
                       <td className="py-3 px-4">
                         <Badge variant="warning">
                           {job.matchScore != null ? `${job.matchScore}%` : '—'}
@@ -116,28 +118,28 @@ export function ApprovalsPage({ refreshAll }) {
         </Card>
 
         <Card className="lg:col-span-6 flex flex-col h-[580px]">
-          <CardHeader className="border-b border-zinc-800/80 pb-3">
+          <CardHeader className="border-b border-zinc-200 dark:border-zinc-800/80 pb-3">
             <CardTitle icon={FileText}>
               {selected ? `${selected.title} · ${selected.company}` : 'Application Details'}
             </CardTitle>
           </CardHeader>
 
           <CardContent className="flex-1 min-h-0 flex flex-col pt-4 gap-4">
-            <div className="flex-1 rounded-md border border-zinc-800 bg-zinc-950 p-4 overflow-y-auto text-sm space-y-3">
+            <div className="flex-1 rounded-md border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 p-4 overflow-y-auto text-sm space-y-3">
               {selected ? (
                 <>
                   <div className="grid grid-cols-2 gap-3 text-xs">
                     <div>
                       <span className="text-zinc-500 block">Company</span>
-                      <span className="text-zinc-100 font-medium">{selected.company}</span>
+                      <span className="text-zinc-900 dark:text-zinc-100 font-medium">{selected.company}</span>
                     </div>
                     <div>
                       <span className="text-zinc-500 block">Platform</span>
-                      <span className="text-zinc-100 font-medium">{selected.platform}</span>
+                      <span className="text-zinc-900 dark:text-zinc-100 font-medium">{selected.platform}</span>
                     </div>
                     <div>
                       <span className="text-zinc-500 block">Match Score</span>
-                      <span className="text-zinc-100 font-medium">{selected.matchScore ?? '—'}%</span>
+                      <span className="text-zinc-900 dark:text-zinc-100 font-medium">{selected.matchScore ?? '—'}%</span>
                     </div>
                     <div>
                       <span className="text-zinc-500 block">Listing URL</span>
@@ -146,7 +148,7 @@ export function ApprovalsPage({ refreshAll }) {
                           href={selected.url}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-zinc-200 underline hover:text-zinc-50"
+                          className="inline-flex items-center gap-1 text-zinc-700 underline hover:text-zinc-950 dark:text-zinc-200 dark:hover:text-zinc-50"
                         >
                           Open <ExternalLink className="w-3 h-3" />
                         </a>
@@ -156,15 +158,15 @@ export function ApprovalsPage({ refreshAll }) {
                     </div>
                   </div>
 
-                  <div className="border-t border-zinc-800 pt-3">
-                    <span className="text-xs font-medium text-zinc-400 block mb-1">Evaluation Reason</span>
-                    <p className="text-xs text-zinc-200 leading-relaxed">{selected.aiReason || 'N/A'}</p>
+                  <div className="border-t border-zinc-200 dark:border-zinc-800 pt-3">
+                    <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 block mb-1">Evaluation Reason</span>
+                    <p className="text-xs text-zinc-700 dark:text-zinc-200 leading-relaxed">{selected.aiReason || 'N/A'}</p>
                   </div>
 
                   {selected.detail && (
-                    <div className="border-t border-zinc-800 pt-3">
-                      <span className="text-xs font-medium text-zinc-400 block mb-1">Details</span>
-                      <p className="text-xs text-zinc-300 whitespace-pre-wrap leading-relaxed">{selected.detail}</p>
+                    <div className="border-t border-zinc-200 dark:border-zinc-800 pt-3">
+                      <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 block mb-1">Details</span>
+                      <p className="text-xs text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap leading-relaxed">{selected.detail}</p>
                     </div>
                   )}
                 </>

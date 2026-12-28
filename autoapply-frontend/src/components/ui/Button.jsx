@@ -1,12 +1,18 @@
 import { Loader2 } from 'lucide-react';
 
 const VARIANTS = {
-  default: 'bg-zinc-50 text-zinc-950 hover:bg-zinc-200 border border-transparent shadow-xs',
-  secondary: 'bg-zinc-800 text-zinc-100 hover:bg-zinc-700 border border-zinc-700/80',
-  outline: 'bg-transparent text-zinc-200 border border-zinc-800 hover:bg-zinc-900 hover:text-zinc-50',
-  ghost: 'bg-transparent text-zinc-400 border border-transparent hover:bg-zinc-900 hover:text-zinc-100',
-  destructive: 'bg-rose-500/10 text-rose-300 border border-rose-500/25 hover:bg-rose-500/20 hover:text-rose-200',
-  success: 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20 hover:text-emerald-200',
+  default:
+    'bg-zinc-900 text-zinc-50 hover:bg-zinc-800 dark:bg-zinc-50 dark:text-zinc-950 dark:hover:bg-zinc-200 border border-transparent shadow-xs',
+  secondary:
+    'bg-zinc-100 text-zinc-900 hover:bg-zinc-200 border border-zinc-200 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:border-zinc-700/80',
+  outline:
+    'bg-white text-zinc-700 border border-zinc-200 hover:bg-zinc-100 hover:text-zinc-950 dark:bg-transparent dark:text-zinc-200 dark:border-zinc-800 dark:hover:bg-zinc-900 dark:hover:text-zinc-50',
+  ghost:
+    'bg-transparent text-zinc-600 border border-transparent hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100',
+  destructive:
+    'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/25 dark:hover:bg-rose-500/20 dark:hover:text-rose-200',
+  success:
+    'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/25 dark:hover:bg-emerald-500/20 dark:hover:text-emerald-200',
 };
 
 const SIZES = {

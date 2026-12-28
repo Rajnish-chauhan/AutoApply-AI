@@ -326,15 +326,15 @@ export function SuggestionsPage({ refreshAll }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-semibold tracking-tight text-zinc-50 inline-flex items-center gap-2.5">
-            <Send className="w-5 h-5 text-zinc-400 shrink-0" />
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50 inline-flex items-center gap-2.5">
+            <Send className="w-5 h-5 text-zinc-500 dark:text-zinc-400 shrink-0" />
             <span>Email Outreach</span>
           </h1>
           <Link to="/credentials">
             <Badge
               variant={smtpStatus.configured ? 'success' : 'secondary'}
               dot={smtpStatus.configured ? 'success' : 'neutral'}
-              className="hover:border-zinc-700 hover:text-zinc-200 transition-colors"
+              className="hover:border-zinc-300 hover:text-zinc-900 dark:hover:border-zinc-700 dark:hover:text-zinc-200 transition-colors"
             >
               {smtpStatus.configured ? `Email Connected · ${smtpStatus.senderEmail}` : 'Connect Email (SMTP)'}
             </Badge>
@@ -349,8 +349,8 @@ export function SuggestionsPage({ refreshAll }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <Card className="lg:col-span-5 overflow-hidden flex flex-col h-[640px]">
-          <CardHeader className="border-b border-zinc-800/80 pb-3 flex-row items-center justify-between space-y-0">
-            <div className="inline-grid grid-cols-2 gap-1 rounded-md border border-zinc-800 bg-zinc-950 p-1 w-full">
+          <CardHeader className="border-b border-zinc-200 dark:border-zinc-800/80 pb-3 flex-row items-center justify-between space-y-0">
+            <div className="inline-grid grid-cols-2 gap-1 rounded-md border border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950 p-1 w-full">
               {[
                 { id: 'queue', label: `Pending (${items.length})` },
                 { id: 'drafts', label: `Drafts (${drafts.length})` },
@@ -360,7 +360,9 @@ export function SuggestionsPage({ refreshAll }) {
                   type="button"
                   onClick={() => setLeftTab(t.id)}
                   className={`py-1.5 px-3 rounded-sm text-xs font-medium transition-colors cursor-pointer ${
-                    leftTab === t.id ? 'bg-zinc-800 text-zinc-50' : 'text-zinc-400 hover:text-zinc-200'
+                    leftTab === t.id
+                      ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
+                      : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-200'
                   }`}
                 >
                   {t.label}
@@ -372,14 +374,14 @@ export function SuggestionsPage({ refreshAll }) {
           <div className="flex-1 overflow-y-auto">
             {leftTab === 'queue' ? (
               <table className="w-full text-left border-collapse">
-                <thead className="sticky top-0 bg-zinc-950 border-b border-zinc-800 text-xs font-medium text-zinc-400">
+                <thead className="sticky top-0 bg-zinc-50 border-b border-zinc-200 text-xs font-medium text-zinc-500 dark:bg-zinc-950 dark:border-zinc-800 dark:text-zinc-400">
                   <tr>
                     <th className="py-2.5 px-4">Company</th>
                     <th className="py-2.5 px-4">Role</th>
                     <th className="py-2.5 px-4">Target</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-800/70 text-sm">
+                <tbody className="divide-y divide-zinc-200/80 dark:divide-zinc-800/70 text-sm">
                   {items.length === 0 ? (
                     <tr>
                       <td colSpan={3} className="py-12 text-center text-zinc-500 text-xs">
@@ -392,19 +394,21 @@ export function SuggestionsPage({ refreshAll }) {
                         key={job.id}
                         onClick={() => handleSelectJob(job)}
                         className={`cursor-pointer transition-colors ${
-                          selectedJob?.id === job.id ? 'bg-zinc-800/90' : 'hover:bg-zinc-900/70'
+                          selectedJob?.id === job.id
+                            ? 'bg-zinc-100 dark:bg-zinc-800/90'
+                            : 'hover:bg-zinc-50 dark:hover:bg-zinc-900/70'
                         }`}
                       >
-                        <td className="py-3 px-4 font-medium text-zinc-100">{job.company}</td>
-                        <td className="py-3 px-4 text-zinc-300">{job.title}</td>
-                        <td className="py-3 px-4 text-xs text-zinc-400 max-w-[160px] truncate">{job.detail}</td>
+                        <td className="py-3 px-4 font-medium text-zinc-900 dark:text-zinc-100">{job.company}</td>
+                        <td className="py-3 px-4 text-zinc-700 dark:text-zinc-300">{job.title}</td>
+                        <td className="py-3 px-4 text-xs text-zinc-500 dark:text-zinc-400 max-w-[160px] truncate">{job.detail}</td>
                       </tr>
                     ))
                   )}
                 </tbody>
               </table>
             ) : (
-              <div className="divide-y divide-zinc-800/70">
+              <div className="divide-y divide-zinc-200/80 dark:divide-zinc-800/70">
                 {drafts.length === 0 ? (
                   <p className="py-12 text-center text-zinc-500 text-xs">No saved email drafts</p>
                 ) : (
@@ -413,14 +417,16 @@ export function SuggestionsPage({ refreshAll }) {
                       key={d.id}
                       onClick={() => handleSelectDraft(d)}
                       className={`px-4 py-3 flex items-start justify-between gap-3 cursor-pointer transition-colors ${
-                        activeDraftId === d.id ? 'bg-zinc-800/90' : 'hover:bg-zinc-900/70'
+                        activeDraftId === d.id
+                          ? 'bg-zinc-100 dark:bg-zinc-800/90'
+                          : 'hover:bg-zinc-50 dark:hover:bg-zinc-900/70'
                       }`}
                     >
                       <div className="min-w-0">
-                        <p className="text-sm font-medium text-zinc-100 truncate">
+                        <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
                           {d.subject || d.role || 'Untitled draft'}
                         </p>
-                        <p className="text-xs text-zinc-400 truncate mt-0.5">
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
                           {d.recipientEmail || 'No recipient'} · {d.company || 'Custom email'}
                         </p>
                       </div>
@@ -430,7 +436,7 @@ export function SuggestionsPage({ refreshAll }) {
                           e.stopPropagation();
                           void handleDeleteDraft(d.id);
                         }}
-                        className="p-1.5 rounded text-zinc-500 hover:text-rose-400 hover:bg-zinc-800 cursor-pointer shrink-0"
+                        className="p-1.5 rounded text-zinc-400 hover:text-rose-600 hover:bg-zinc-100 dark:text-zinc-500 dark:hover:text-rose-400 dark:hover:bg-zinc-800 cursor-pointer shrink-0"
                         aria-label="Delete draft"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -444,7 +450,7 @@ export function SuggestionsPage({ refreshAll }) {
         </Card>
 
         <Card className="lg:col-span-7 flex flex-col h-[640px]">
-          <CardHeader className="border-b border-zinc-800/80 pb-3 flex-row items-center justify-between space-y-0">
+          <CardHeader className="border-b border-zinc-200 dark:border-zinc-800/80 pb-3 flex-row items-center justify-between space-y-0">
             <CardTitle icon={composerMode === 'compose' ? PenSquare : Mail}>
               {composerMode === 'compose'
                 ? 'Compose Email'
@@ -533,7 +539,7 @@ export function SuggestionsPage({ refreshAll }) {
             </div>
 
             <div className="flex-1 min-h-0 flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-zinc-300">Message</span>
+              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Message</span>
               <Textarea
                 value={body}
                 disabled={!composerOpen}
@@ -544,10 +550,10 @@ export function SuggestionsPage({ refreshAll }) {
             </div>
 
             {tailoredPdf && (
-              <div className="flex items-center justify-between gap-2 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs">
+              <div className="flex items-center justify-between gap-2 rounded-md border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 px-3 py-2 text-xs">
                 <div className="flex items-center gap-2 min-w-0">
-                  <Paperclip className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span className="truncate text-zinc-200">{tailoredPdf.fileName}</span>
+                  <Paperclip className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span className="truncate text-zinc-800 dark:text-zinc-200">{tailoredPdf.fileName}</span>
                   <Badge variant="success">Attached</Badge>
                 </div>
                 {tailoredPdf.downloadUrl && (
@@ -555,7 +561,7 @@ export function SuggestionsPage({ refreshAll }) {
                     href={tailoredPdf.downloadUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-zinc-300 hover:text-zinc-50 underline shrink-0"
+                    className="text-zinc-600 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-zinc-50 underline shrink-0"
                   >
                     Download PDF
                   </a>

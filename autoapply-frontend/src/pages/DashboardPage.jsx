@@ -28,6 +28,7 @@ import {
   ResponsiveContainer,
 } from 'recharts';
 import { aiApi, dashboardApi } from '../api/client';
+import { useTheme } from '../components/ui/themeContext';
 import { MetricCard } from '../components/common/MetricCard';
 import { MarkdownMessage } from '../components/common/MarkdownMessage';
 import { Button } from '../components/ui/Button';
@@ -44,6 +45,8 @@ const STARTER_PROMPTS = [
 
 export function DashboardPage({ metrics, logs, refreshAll }) {
   const toast = useToast();
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
   const [logSearch, setLogSearch] = useState('');
   const [autoScrollLogs, setAutoScrollLogs] = useState(true);
   const [botBusy, setBotBusy] = useState(false);
@@ -204,26 +207,34 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
   const getLogTone = (line) => {
     const lower = line.toLowerCase();
     if (lower.includes('error') || lower.includes('failed') || lower.includes('exception')) {
-      return 'text-rose-400';
+      return 'text-rose-600 dark:text-rose-400';
     }
     if (lower.includes('safety limit') || lower.includes('warn') || lower.includes('paused') || lower.includes('doubt')) {
-      return 'text-amber-200/90';
+      return 'text-amber-600 dark:text-amber-200/90';
     }
     if ((lower.includes('applied') && !lower.includes('already applied') && !lower.includes('skipped')) || lower.includes('successfully') || lower.includes('completed')) {
-      return 'text-emerald-400/90';
+      return 'text-emerald-600 dark:text-emerald-400/90';
     }
-    return 'text-zinc-300';
+    return 'text-zinc-700 dark:text-zinc-300';
+  };
+
+  const tooltipStyle = {
+    backgroundColor: isDark ? '#18181b' : '#ffffff',
+    borderColor: isDark ? '#27272a' : '#e4e4e7',
+    borderRadius: '6px',
+    fontSize: '12px',
+    color: isDark ? '#fafafa' : '#09090b',
   };
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-zinc-50 inline-flex items-center gap-2.5">
-            <LayoutGrid className="w-5 h-5 text-zinc-400 shrink-0" />
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50 inline-flex items-center gap-2.5">
+            <LayoutGrid className="w-5 h-5 text-zinc-500 dark:text-zinc-400 shrink-0" />
             <span>Dashboard</span>
           </h1>
-          <p className="text-xs text-zinc-400 mt-0.5 tabular-nums">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-nums">
             Today: {metrics.evaluatedToday ?? 0} jobs evaluated · {metrics.matchesToday ?? 0} matched
           </p>
         </div>
@@ -256,25 +267,25 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
           value={metrics.applied ?? 0}
           helper={`${metrics.appliedToday ?? 0} today`}
           icon={CheckCircle2}
-          valueClassName="text-zinc-50"
+          valueClassName="text-zinc-950 dark:text-zinc-50"
         />
         <MetricCard
           label="Skipped"
           value={metrics.skipped ?? 0}
           icon={Ban}
-          valueClassName="text-zinc-300"
+          valueClassName="text-zinc-700 dark:text-zinc-300"
         />
         <MetricCard
           label="Total Evaluated"
           value={metrics.totalEvaluated ?? 0}
           icon={Activity}
-          valueClassName="text-zinc-50"
+          valueClassName="text-zinc-950 dark:text-zinc-50"
         />
         <MetricCard
           label="Match Rate"
           value={`${metrics.successRate?.toFixed(1) ?? '0.0'}%`}
           icon={TrendingUp}
-          valueClassName="text-emerald-400"
+          valueClassName="text-emerald-600 dark:text-emerald-400"
         />
       </div>
 
@@ -317,7 +328,7 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
             <CardContent className="flex-1 min-h-0 flex flex-col">
               <div
                 ref={logContainerRef}
-                className="flex-1 rounded-md border border-zinc-800 bg-zinc-950 p-3 overflow-y-auto font-mono text-xs space-y-1"
+                className="flex-1 rounded-md border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 p-3 overflow-y-auto font-mono text-xs space-y-1"
               >
                 {filteredLogs.length === 0 ? (
                   <p className="text-zinc-500 py-4 text-center">No activity logs</p>
@@ -339,7 +350,7 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
             <CardContent className="flex-1 min-h-0 grid grid-cols-2 gap-3 items-center">
               <div className="flex flex-col items-center justify-center h-full">
                 {pieData.length === 0 ? (
-                  <div className="w-24 h-24 rounded-full border-2 border-dashed border-zinc-800 flex items-center justify-center text-xs text-zinc-500">
+                  <div className="w-24 h-24 rounded-full border-2 border-dashed border-zinc-200 dark:border-zinc-800 flex items-center justify-center text-xs text-zinc-500">
                     No data
                   </div>
                 ) : (
@@ -358,27 +369,19 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
                           <Cell key={entry.name} fill={entry.color} />
                         ))}
                       </Pie>
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#18181b',
-                          borderColor: '#27272a',
-                          borderRadius: '6px',
-                          fontSize: '12px',
-                          color: '#fafafa',
-                        }}
-                      />
+                      <Tooltip contentStyle={tooltipStyle} />
                     </PieChart>
                   </ResponsiveContainer>
                 )}
-                <div className="flex flex-wrap justify-center gap-3 mt-1 text-[11px] text-zinc-400">
+                <div className="flex flex-wrap justify-center gap-3 mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
                   <span className="inline-flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400" /> Applied
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400" /> Applied
                   </span>
                   <span className="inline-flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-blue-400" /> Outreach
+                    <span className="w-2 h-2 rounded-full bg-sky-500 dark:bg-blue-400" /> Outreach
                   </span>
                   <span className="inline-flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-zinc-600" /> Skipped
+                    <span className="w-2 h-2 rounded-full bg-zinc-400 dark:bg-zinc-600" /> Skipped
                   </span>
                 </div>
               </div>
@@ -396,19 +399,13 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
                       width={26}
                     />
                     <Tooltip
-                      cursor={{ fill: '#27272a', opacity: 0.4 }}
-                      contentStyle={{
-                        backgroundColor: '#18181b',
-                        borderColor: '#27272a',
-                        borderRadius: '6px',
-                        fontSize: '12px',
-                        color: '#fafafa',
-                      }}
+                      cursor={{ fill: isDark ? '#27272a' : '#e4e4e7', opacity: 0.5 }}
+                      contentStyle={tooltipStyle}
                     />
-                    <Bar dataKey="count" fill="#e4e4e7" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="count" fill={isDark ? '#e4e4e7' : '#18181b'} radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
-                <span className="text-[11px] text-zinc-400 text-center">Jobs by Platform</span>
+                <span className="text-[11px] text-zinc-500 dark:text-zinc-400 text-center">Jobs by Platform</span>
               </div>
             </CardContent>
           </Card>
@@ -416,7 +413,7 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
 
         <div className="lg:col-span-6">
           <Card className="flex flex-col h-[584px]">
-            <CardHeader className="pb-3 flex-row items-center justify-between space-y-0 border-b border-zinc-800/80 mb-3">
+            <CardHeader className="pb-3 flex-row items-center justify-between space-y-0 border-b border-zinc-200 dark:border-zinc-800/80 mb-3">
               <CardTitle icon={Sparkles}>AutoApply AI</CardTitle>
               {chatMessages.length > 0 && (
                 <Button
@@ -434,7 +431,7 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
             <CardContent className="flex-1 min-h-0 flex flex-col">
               <div
                 ref={chatContainerRef}
-                className="flex-1 rounded-md border border-zinc-800 bg-zinc-950 p-3.5 overflow-y-auto space-y-3 mb-3"
+                className="flex-1 rounded-md border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 p-3.5 overflow-y-auto space-y-3 mb-3"
               >
                 {chatMessages.length === 0 && (
                   <div className="space-y-2.5 py-1">
@@ -445,7 +442,7 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
                           key={prompt}
                           type="button"
                           onClick={() => submitChatMessage(prompt)}
-                          className="rounded-md border border-zinc-800 bg-zinc-900/70 px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 transition-colors cursor-pointer text-left"
+                          className="rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 transition-colors cursor-pointer text-left"
                         >
                           {prompt}
                         </button>
@@ -459,11 +456,11 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
                     key={idx}
                     className={`rounded-lg px-3.5 py-2.5 text-sm ${
                       m.role === 'user'
-                        ? 'bg-zinc-800 text-zinc-100 border border-zinc-700/80 ml-8 whitespace-pre-wrap'
-                        : 'bg-[#111114] border border-zinc-800 text-zinc-200 mr-4'
+                        ? 'bg-zinc-100 text-zinc-900 border border-zinc-200 dark:bg-zinc-800 dark:text-zinc-100 dark:border-zinc-700/80 ml-8 whitespace-pre-wrap'
+                        : 'bg-white border border-zinc-200 text-zinc-800 dark:bg-[#111114] dark:border-zinc-800 dark:text-zinc-200 mr-4'
                     }`}
                   >
-                    <p className="text-[11px] font-medium mb-1 text-zinc-400">
+                    <p className="text-[11px] font-medium mb-1 text-zinc-500 dark:text-zinc-400">
                       {m.role === 'user' ? 'You' : 'AutoApply AI'}
                     </p>
                     {m.role === 'user' ? (
@@ -485,7 +482,7 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
                 ))}
 
                 {chatLoading && (
-                  <div className="rounded-lg border border-zinc-800 bg-[#111114] px-3.5 py-2.5 mr-4 text-xs text-zinc-400">
+                  <div className="rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111114] px-3.5 py-2.5 mr-4 text-xs text-zinc-500 dark:text-zinc-400">
                     Thinking...
                   </div>
                 )}

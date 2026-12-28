@@ -48,7 +48,7 @@ function renderInline(text, keyPrefix, depth = 0) {
       nodes.push(
         <code
           key={`${keyPrefix}-c-${tokenIdx++}`}
-          className="rounded bg-zinc-800/90 px-1.5 py-0.5 font-mono text-[12px] text-zinc-100 border border-zinc-700/60"
+          className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[12px] text-zinc-900 border border-zinc-200 dark:bg-zinc-800/90 dark:text-zinc-100 dark:border-zinc-700/60"
         >
           {codeText}
         </code>,
@@ -60,7 +60,7 @@ function renderInline(text, keyPrefix, depth = 0) {
           href={linkUrl}
           target="_blank"
           rel="noreferrer"
-          className="text-sky-400 underline underline-offset-2 hover:text-sky-300 [overflow-wrap:anywhere]"
+          className="text-sky-600 dark:text-sky-400 underline underline-offset-2 hover:text-sky-500 dark:hover:text-sky-300 [overflow-wrap:anywhere]"
         >
           {renderInline(linkLabel, `${keyPrefix}-al-${tokenIdx}`, depth + 1)}
         </a>,
@@ -74,7 +74,7 @@ function renderInline(text, keyPrefix, depth = 0) {
             href={urlClean}
             target="_blank"
             rel="noreferrer"
-            className="text-sky-400 underline underline-offset-2 hover:text-sky-300 [overflow-wrap:anywhere]"
+            className="text-sky-600 dark:text-sky-400 underline underline-offset-2 hover:text-sky-500 dark:hover:text-sky-300 [overflow-wrap:anywhere]"
           >
             {urlClean}
           </a>
@@ -84,19 +84,19 @@ function renderInline(text, keyPrefix, depth = 0) {
     } else if (boldStar !== undefined || boldUnder !== undefined) {
       const inner = boldStar ?? boldUnder;
       nodes.push(
-        <strong key={`${keyPrefix}-b-${tokenIdx++}`} className="font-semibold text-zinc-50">
+        <strong key={`${keyPrefix}-b-${tokenIdx++}`} className="font-semibold text-zinc-950 dark:text-zinc-50">
           {renderInline(inner, `${keyPrefix}-bi-${tokenIdx}`, depth + 1)}
         </strong>,
       );
     } else if (strikeText !== undefined) {
       nodes.push(
-        <del key={`${keyPrefix}-s-${tokenIdx++}`} className="line-through text-zinc-400">
+        <del key={`${keyPrefix}-s-${tokenIdx++}`} className="line-through text-zinc-500 dark:text-zinc-400">
           {renderInline(strikeText, `${keyPrefix}-si-${tokenIdx}`, depth + 1)}
         </del>,
       );
     } else if (italicStar !== undefined) {
       nodes.push(
-        <em key={`${keyPrefix}-i-${tokenIdx++}`} className="italic text-zinc-100">
+        <em key={`${keyPrefix}-i-${tokenIdx++}`} className="italic text-zinc-900 dark:text-zinc-100">
           {renderInline(italicStar, `${keyPrefix}-ii-${tokenIdx}`, depth + 1)}
         </em>,
       );
@@ -146,10 +146,10 @@ function renderMarkdownBlocks(chunk, chunkKey) {
       const level = headingMatch[1].length;
       const cls =
         level === 1
-          ? 'text-base font-semibold text-zinc-50 mt-1'
+          ? 'text-base font-semibold text-zinc-950 dark:text-zinc-50 mt-1'
           : level === 2
-            ? 'text-sm font-semibold text-zinc-50 mt-1'
-            : 'text-sm font-medium text-zinc-100 mt-0.5';
+            ? 'text-sm font-semibold text-zinc-950 dark:text-zinc-50 mt-1'
+            : 'text-sm font-medium text-zinc-900 dark:text-zinc-100 mt-0.5';
       blocks.push(
         <div key={`${chunkKey}-h-${i}`} className={cls}>
           {renderInline(headingMatch[2], `${chunkKey}-hi-${i}`)}
@@ -160,7 +160,7 @@ function renderMarkdownBlocks(chunk, chunkKey) {
     }
 
     if (/^(\*{3,}|-{3,}|_{3,})$/.test(trimmed)) {
-      blocks.push(<hr key={`${chunkKey}-hr-${i}`} className="border-zinc-800 my-1" />);
+      blocks.push(<hr key={`${chunkKey}-hr-${i}`} className="border-zinc-200 dark:border-zinc-800 my-1" />);
       i++;
       continue;
     }
@@ -173,7 +173,7 @@ function renderMarkdownBlocks(chunk, chunkKey) {
         i++;
       }
       blocks.push(
-        <ul key={`${chunkKey}-ul-${start}`} className="list-disc pl-5 space-y-1 text-zinc-200">
+        <ul key={`${chunkKey}-ul-${start}`} className="list-disc pl-5 space-y-1 text-zinc-800 dark:text-zinc-200">
           {items.map((item, idx) => (
             <li key={idx} className="leading-relaxed">
               {renderInline(item, `${chunkKey}-uli-${start}-${idx}`)}
@@ -192,7 +192,7 @@ function renderMarkdownBlocks(chunk, chunkKey) {
         i++;
       }
       blocks.push(
-        <ol key={`${chunkKey}-ol-${start}`} className="list-decimal pl-5 space-y-1 text-zinc-200">
+        <ol key={`${chunkKey}-ol-${start}`} className="list-decimal pl-5 space-y-1 text-zinc-800 dark:text-zinc-200">
           {items.map((item, idx) => (
             <li key={idx} className="leading-relaxed">
               {renderInline(item, `${chunkKey}-oli-${start}-${idx}`)}
@@ -213,7 +213,7 @@ function renderMarkdownBlocks(chunk, chunkKey) {
       blocks.push(
         <blockquote
           key={`${chunkKey}-q-${start}`}
-          className="border-l-2 border-zinc-700 pl-3 text-zinc-300 space-y-1"
+          className="border-l-2 border-zinc-300 dark:border-zinc-700 pl-3 text-zinc-600 dark:text-zinc-300 space-y-1"
         >
           {quoteLines.map((ql, idx) => (
             <p key={idx} className="leading-relaxed">
@@ -263,7 +263,7 @@ export function MarkdownMessage({ content = '' }) {
   const segments = normalized.split(/(```[\w-]*\n[\s\S]*?```)/g);
 
   return (
-    <div className="space-y-2 text-sm text-zinc-200 break-words">
+    <div className="space-y-2 text-sm text-zinc-800 dark:text-zinc-200 break-words">
       {segments.map((seg, idx) => {
         if (!seg) return null;
         if (seg.startsWith('```') && seg.endsWith('```')) {
@@ -271,7 +271,7 @@ export function MarkdownMessage({ content = '' }) {
           return (
             <pre
               key={`code-${idx}`}
-              className="rounded-md border border-zinc-800 bg-zinc-950 p-3 overflow-x-auto font-mono text-xs text-zinc-200"
+              className="rounded-md border border-zinc-200 bg-zinc-100 p-3 overflow-x-auto font-mono text-xs text-zinc-800 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200"
             >
               <code>{inner}</code>
             </pre>

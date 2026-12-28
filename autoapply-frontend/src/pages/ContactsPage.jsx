@@ -183,15 +183,15 @@ export function ContactsPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-semibold tracking-tight text-zinc-50 inline-flex items-center gap-2.5">
-            <Users className="w-5 h-5 text-zinc-400 shrink-0" />
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50 inline-flex items-center gap-2.5">
+            <Users className="w-5 h-5 text-zinc-500 dark:text-zinc-400 shrink-0" />
             <span>Contacts</span>
           </h1>
           <Link to="/credentials">
             <Badge
               variant={smtpStatus.configured ? 'success' : 'secondary'}
               dot={smtpStatus.configured ? 'success' : 'neutral'}
-              className="hover:border-zinc-700 hover:text-zinc-200 transition-colors"
+              className="hover:border-zinc-300 hover:text-zinc-900 dark:hover:border-zinc-700 dark:hover:text-zinc-200 transition-colors"
             >
               {smtpStatus.configured ? `Email Connected · ${smtpStatus.senderEmail}` : 'Connect Email (SMTP)'}
             </Badge>
@@ -201,7 +201,7 @@ export function ContactsPage() {
         <div className="flex flex-wrap items-center gap-2">
           {activeTab === 'directory' && (
             <div className="relative w-64">
-              <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-2.5" />
+              <Search className="w-3.5 h-3.5 text-zinc-400 dark:text-zinc-500 absolute left-3 top-2.5" />
               <Input
                 type="text"
                 value={search}
@@ -218,7 +218,7 @@ export function ContactsPage() {
         </div>
       </div>
 
-      <div className="inline-grid grid-cols-2 gap-1 rounded-md border border-zinc-800 bg-zinc-950 p-1">
+      <div className="inline-grid grid-cols-2 gap-1 rounded-md border border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950 p-1">
         {[
           { id: 'directory', label: `Directory (${contacts.length})` },
           { id: 'logs', label: `Sent Emails (${outreachLogs.length})` },
@@ -228,7 +228,9 @@ export function ContactsPage() {
             type="button"
             onClick={() => setActiveTab(tab.id)}
             className={`px-3 py-1.5 rounded-sm text-xs font-medium transition-colors cursor-pointer ${
-              activeTab === tab.id ? 'bg-zinc-800 text-zinc-50' : 'text-zinc-400 hover:text-zinc-200'
+              activeTab === tab.id
+                ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
+                : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-200'
             }`}
           >
             {tab.label}
@@ -241,7 +243,7 @@ export function ContactsPage() {
           <Card className="lg:col-span-5 overflow-hidden flex flex-col h-[620px]">
             <div className="flex-1 overflow-y-auto">
               <table className="w-full text-left border-collapse">
-                <thead className="sticky top-0 bg-zinc-950 border-b border-zinc-800 text-xs font-medium text-zinc-400">
+                <thead className="sticky top-0 bg-zinc-50 border-b border-zinc-200 text-xs font-medium text-zinc-500 dark:bg-zinc-950 dark:border-zinc-800 dark:text-zinc-400">
                   <tr>
                     <th className="py-2.5 px-3">Company</th>
                     <th className="py-2.5 px-3">Role</th>
@@ -250,7 +252,7 @@ export function ContactsPage() {
                     <th className="py-2.5 px-3">Phone</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-800/70 text-xs">
+                <tbody className="divide-y divide-zinc-200/80 dark:divide-zinc-800/70 text-xs">
                   {contacts.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="py-12 text-center text-zinc-500">
@@ -263,14 +265,16 @@ export function ContactsPage() {
                         key={c.id}
                         onClick={() => handleSelect(c)}
                         className={`cursor-pointer transition-colors ${
-                          selected?.id === c.id ? 'bg-zinc-800/90' : 'hover:bg-zinc-900/70'
+                          selected?.id === c.id
+                            ? 'bg-zinc-100 dark:bg-zinc-800/90'
+                            : 'hover:bg-zinc-50 dark:hover:bg-zinc-900/70'
                         }`}
                       >
-                        <td className="py-3 px-3 font-medium text-zinc-100">{c.company}</td>
-                        <td className="py-3 px-3 text-zinc-300">{c.role}</td>
-                        <td className="py-3 px-3 text-zinc-300">{c.recruiterName}</td>
-                        <td className="py-3 px-3 text-zinc-400">{c.email || '—'}</td>
-                        <td className="py-3 px-3 text-zinc-300 tabular-nums">{c.phone || '—'}</td>
+                        <td className="py-3 px-3 font-medium text-zinc-900 dark:text-zinc-100">{c.company}</td>
+                        <td className="py-3 px-3 text-zinc-700 dark:text-zinc-300">{c.role}</td>
+                        <td className="py-3 px-3 text-zinc-700 dark:text-zinc-300">{c.recruiterName}</td>
+                        <td className="py-3 px-3 text-zinc-500 dark:text-zinc-400">{c.email || '—'}</td>
+                        <td className="py-3 px-3 text-zinc-700 dark:text-zinc-300 tabular-nums">{c.phone || '—'}</td>
                       </tr>
                     ))
                   )}
@@ -280,7 +284,7 @@ export function ContactsPage() {
           </Card>
 
           <Card className="lg:col-span-7 flex flex-col h-[620px]">
-            <CardHeader className="border-b border-zinc-800/80 pb-3 flex-row items-center justify-between space-y-0">
+            <CardHeader className="border-b border-zinc-200 dark:border-zinc-800/80 pb-3 flex-row items-center justify-between space-y-0">
               <div>
                 <CardTitle icon={Mail}>{selected ? `${selected.role} · ${selected.company}` : 'Recruiter Details'}</CardTitle>
                 {selected && (
@@ -304,10 +308,10 @@ export function ContactsPage() {
             </CardHeader>
 
             <CardContent className="flex-1 min-h-0 flex flex-col gap-3 pt-4 overflow-y-auto">
-              <div className="rounded-md border border-zinc-800 bg-zinc-950 p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="rounded-md border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 p-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs">
-                  <span className="text-zinc-400">Phone / WhatsApp: </span>
-                  <span className="font-medium text-zinc-100 tabular-nums">{selected?.phone || 'Not listed'}</span>
+                  <span className="text-zinc-500 dark:text-zinc-400">Phone / WhatsApp: </span>
+                  <span className="font-medium text-zinc-900 dark:text-zinc-100 tabular-nums">{selected?.phone || 'Not listed'}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <a
@@ -319,8 +323,8 @@ export function ContactsPage() {
                     }}
                     className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-xs font-medium border transition-colors ${
                       selected?.whatsappUrl
-                        ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
-                        : 'border-zinc-800 bg-zinc-900 text-zinc-500 pointer-events-none'
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-300 dark:hover:bg-emerald-500/20'
+                        : 'border-zinc-200 bg-zinc-100 text-zinc-400 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-500 pointer-events-none'
                     }`}
                   >
                     <MessageCircle className="w-3.5 h-3.5" />
@@ -372,7 +376,7 @@ export function ContactsPage() {
               </div>
 
               <div className="flex-1 min-h-[160px] flex flex-col gap-1.5">
-                <span className="text-xs font-medium text-zinc-300">Message</span>
+                <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Message</span>
                 <Textarea
                   value={pitch}
                   disabled={!selected}
@@ -402,7 +406,7 @@ export function ContactsPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-zinc-800 text-xs font-medium text-zinc-400 bg-zinc-950">
+                  <tr className="border-b border-zinc-200 text-xs font-medium text-zinc-500 bg-zinc-50 dark:border-zinc-800 dark:text-zinc-400 dark:bg-zinc-950">
                     <th className="py-2.5 px-4">Recipient</th>
                     <th className="py-2.5 px-4">Company</th>
                     <th className="py-2.5 px-4">Role</th>
@@ -411,7 +415,7 @@ export function ContactsPage() {
                     <th className="py-2.5 px-4">Sent At</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-800/70 text-sm">
+                <tbody className="divide-y divide-zinc-200/80 dark:divide-zinc-800/70 text-sm">
                   {outreachLogs.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-12 text-center text-zinc-500 text-xs">
@@ -420,11 +424,11 @@ export function ContactsPage() {
                     </tr>
                   ) : (
                     outreachLogs.map((item) => (
-                      <tr key={item.id} className="hover:bg-zinc-900/60 transition-colors">
-                        <td className="py-3 px-4 font-medium text-zinc-100">{item.recipientEmail}</td>
-                        <td className="py-3 px-4 text-zinc-300">{item.company || '—'}</td>
-                        <td className="py-3 px-4 text-zinc-300">{item.role || '—'}</td>
-                        <td className="py-3 px-4 text-xs text-zinc-400 max-w-xs truncate">{item.subject}</td>
+                      <tr key={item.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-900/60 transition-colors">
+                        <td className="py-3 px-4 font-medium text-zinc-900 dark:text-zinc-100">{item.recipientEmail}</td>
+                        <td className="py-3 px-4 text-zinc-700 dark:text-zinc-300">{item.company || '—'}</td>
+                        <td className="py-3 px-4 text-zinc-700 dark:text-zinc-300">{item.role || '—'}</td>
+                        <td className="py-3 px-4 text-xs text-zinc-500 dark:text-zinc-400 max-w-xs truncate">{item.subject}</td>
                         <td className="py-3 px-4">
                           <Badge variant={item.deliveryStatus === 'SENT' ? 'success' : 'destructive'}>
                             {item.deliveryStatus}
