@@ -48,6 +48,7 @@ class AutoApplyContextAndApiIntegrationTest {
         mockMvc.perform(get("/api/dashboard/metrics"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.dailyApplyCap").value(25))
+                .andExpect(jsonPath("$.safeMode").value(true))
                 .andExpect(jsonPath("$.platforms.Indeed").value(0));
     }
 
