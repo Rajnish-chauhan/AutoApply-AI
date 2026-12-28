@@ -77,9 +77,7 @@ public class DynamicAiClientFactory {
     }
 
     public ChatModel buildOllamaChatModel(String rawBaseUrl, String rawModel) {
-        String ollamaBaseUrl = (rawBaseUrl == null || rawBaseUrl.isBlank())
-                ? "http://127.0.0.1:11434"
-                : rawBaseUrl.trim().replaceAll("/+$", "");
+        String ollamaBaseUrl = ensureUrlScheme(rawBaseUrl, "http://127.0.0.1:11434", "http://");
         String ollamaModel = (rawModel == null || rawModel.isBlank())
                 ? "qwen2.5:7b"
                 : rawModel.trim();
@@ -106,9 +104,7 @@ public class DynamicAiClientFactory {
             String username,
             String password) {
 
-        String baseUrl = (rawBaseUrl == null || rawBaseUrl.isBlank())
-                ? "https://api.openai.com/v1"
-                : rawBaseUrl.trim().replaceAll("/+$", "");
+        String baseUrl = ensureUrlScheme(rawBaseUrl, "https://api.openai.com/v1", "https://");
         String modelName = (rawModel == null || rawModel.isBlank()) ? "gpt-4o-mini" : rawModel.trim();
         String presetLower = preset == null ? "" : preset.toLowerCase();
 
@@ -262,5 +258,16 @@ public class DynamicAiClientFactory {
             return baseUrl.substring(0, baseUrl.length() - "/chat/completions".length());
         }
         return baseUrl;
+    }
+
+    private String ensureUrlScheme(String rawUrl, String defaultUrl, String defaultScheme) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            return defaultUrl;
+        }
+        String trimmed = rawUrl.trim().replaceAll("/+$", "");
+        if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+            return defaultScheme + trimmed;
+        }
+        return trimmed;
     }
 }

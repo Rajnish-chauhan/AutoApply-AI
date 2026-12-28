@@ -66,10 +66,20 @@ public class AiStatusService {
     }
 
     public List<String> getInstalledOllamaModels() {
+        return getInstalledOllamaModels(null);
+    }
+
+    public List<String> getInstalledOllamaModels(String customBaseUrl) {
         SearchSettings settings = configurationService.getOrCreateSettings();
-        String baseUrl = (settings.getOllamaBaseUrl() == null || settings.getOllamaBaseUrl().isBlank())
+        String rawUrl = (customBaseUrl != null && !customBaseUrl.isBlank())
+                ? customBaseUrl
+                : settings.getOllamaBaseUrl();
+        String baseUrl = (rawUrl == null || rawUrl.isBlank())
                 ? "http://127.0.0.1:11434"
-                : settings.getOllamaBaseUrl().trim().replaceAll("/+$", "");
+                : rawUrl.trim().replaceAll("/+$", "");
+        if (!baseUrl.startsWith("http://") && !baseUrl.startsWith("https://")) {
+            baseUrl = "http://" + baseUrl;
+        }
 
         try {
             HttpRequest request = HttpRequest.newBuilder()

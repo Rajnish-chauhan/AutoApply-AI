@@ -15,7 +15,9 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -129,5 +131,57 @@ class AutoApplyContextAndApiIntegrationTest {
         mockMvc.perform(get("/api/settings"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.minScore").value(70));
+    }
+
+    @Test
+    void updatesSettingsNormalizesFieldsAndRejectsInvalidDelayRange() throws Exception {
+        String updatePayload = """
+                {
+                  "queries": ["Java Architect"],
+                  "skipKeywords": ["PHP"],
+                  "preferredLocations": ["Pune, Maharashtra, India"],
+                  "targetPlatforms": ["Indeed", "LinkedIn"],
+                  "minScore": 65,
+                  "maxJobsPerQuery": 25,
+                  "experienceLevel": "Mid",
+                  "jobType": "Full-time",
+                  "locationType": "Remote",
+                  "locationScope": "Entire Country",
+                  "aiProvider": "local",
+                  "ollamaBaseUrl": " http://127.0.0.1:11434 ",
+                  "ollamaModel": " qwen2.5-coder:7b ",
+                  "cloudAiPreset": "OpenAI / ChatGPT",
+                  "cloudAiBaseUrl": "https://api.openai.com/v1",
+                  "cloudAiModel": "gpt-4o-mini",
+                  "cloudAiAuthType": "api_key",
+                  "safeMode": true,
+                  "dailyApplyCap": 100,
+                  "minDelaySeconds": 10,
+                  "maxDelaySeconds": 25
+                }
+                """;
+
+        mockMvc.perform(put("/api/settings")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updatePayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ollamaBaseUrl").value("http://127.0.0.1:11434"))
+                .andExpect(jsonPath("$.ollamaModel").value("qwen2.5-coder:7b"))
+                .andExpect(jsonPath("$.dailyApplyCap").value(100));
+
+        String invalidDelayPayload = updatePayload.replace("\"minDelaySeconds\": 10", "\"minDelaySeconds\": 60");
+        mockMvc.perform(put("/api/settings")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidDelayPayload))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid Request"));
+
+        mockMvc.perform(post("/api/dashboard/logs/clear"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cleared").value(true));
+
+        mockMvc.perform(delete("/api/ai/chat/history").param("sessionId", "test-session"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cleared").value(true));
     }
 }

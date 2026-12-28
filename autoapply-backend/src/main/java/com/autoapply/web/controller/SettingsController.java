@@ -75,6 +75,9 @@ public class SettingsController {
 
     @PutMapping
     public SettingsResponse updateSettings(@Valid @RequestBody SettingsRequest req) {
+        if (req.minDelaySeconds() > req.maxDelaySeconds()) {
+            throw new IllegalArgumentException("Minimum delay seconds cannot exceed maximum delay seconds.");
+        }
         SearchSettings updated = new SearchSettings();
         updated.setQueries(req.queries());
         updated.setSkipKeywords(req.skipKeywords());
@@ -82,17 +85,17 @@ public class SettingsController {
         updated.setTargetPlatforms(req.targetPlatforms());
         updated.setMinScore(req.minScore());
         updated.setMaxJobsPerQuery(req.maxJobsPerQuery());
-        updated.setExperienceLevel(req.experienceLevel());
-        updated.setJobType(req.jobType());
-        updated.setLocationType(req.locationType());
-        updated.setLocationScope(req.locationScope());
-        updated.setAiProvider(req.aiProvider());
-        updated.setOllamaBaseUrl(req.ollamaBaseUrl());
-        updated.setOllamaModel(req.ollamaModel());
-        updated.setCloudAiPreset(req.cloudAiPreset());
-        updated.setCloudAiBaseUrl(req.cloudAiBaseUrl());
-        updated.setCloudAiModel(req.cloudAiModel());
-        updated.setCloudAiAuthType(req.cloudAiAuthType());
+        updated.setExperienceLevel(trimOrDefault(req.experienceLevel(), "All"));
+        updated.setJobType(trimOrDefault(req.jobType(), "All"));
+        updated.setLocationType(trimOrDefault(req.locationType(), "All"));
+        updated.setLocationScope(trimOrDefault(req.locationScope(), "Entire Country"));
+        updated.setAiProvider(trimOrDefault(req.aiProvider(), "local"));
+        updated.setOllamaBaseUrl(trimOrDefault(req.ollamaBaseUrl(), "http://127.0.0.1:11434"));
+        updated.setOllamaModel(trimOrDefault(req.ollamaModel(), "qwen2.5-coder:7b"));
+        updated.setCloudAiPreset(trimOrDefault(req.cloudAiPreset(), "OpenAI / ChatGPT"));
+        updated.setCloudAiBaseUrl(trimOrDefault(req.cloudAiBaseUrl(), "https://api.openai.com/v1"));
+        updated.setCloudAiModel(trimOrDefault(req.cloudAiModel(), "gpt-4o-mini"));
+        updated.setCloudAiAuthType(trimOrDefault(req.cloudAiAuthType(), "api_key"));
         updated.setSafeMode(req.safeMode());
         updated.setDailyApplyCap(req.dailyApplyCap());
         updated.setMinDelaySeconds(req.minDelaySeconds());
@@ -112,8 +115,8 @@ public class SettingsController {
     }
 
     @GetMapping("/ollama/models")
-    public List<String> getOllamaModels() {
-        return aiStatusService.getInstalledOllamaModels();
+    public List<String> getOllamaModels(@RequestParam(required = false) String baseUrl) {
+        return aiStatusService.getInstalledOllamaModels(baseUrl);
     }
 
     @PostMapping("/ollama/test")
@@ -155,6 +158,10 @@ public class SettingsController {
     @GetMapping("/locations")
     public Map<String, Map<String, List<String>>> getLocations() {
         return locationHierarchyService.getLocationHierarchy();
+    }
+
+    private String trimOrDefault(String value, String fallback) {
+        return (value == null || value.isBlank()) ? fallback : value.trim();
     }
 
     public record SettingsResponse(
