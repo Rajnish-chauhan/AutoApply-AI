@@ -142,7 +142,7 @@ export function ProfilePage() {
           <Field label="Country Code">
             <Input
               type="text"
-              value={profile.countryCode || '+91'}
+              value={profile.countryCode ?? '+91'}
               onChange={(e) => setProfile({ ...profile, countryCode: e.target.value })}
             />
           </Field>
@@ -218,7 +218,7 @@ export function ProfilePage() {
           <Field label="Total Experience (Years)">
             <Input
               type="text"
-              value={qa.experienceYears || '1'}
+              value={qa.experienceYears ?? '1'}
               onChange={(e) => setQa({ experienceYears: e.target.value })}
               placeholder="e.g. 2 or 3.5"
             />
@@ -233,14 +233,14 @@ export function ProfilePage() {
           <Field label="Current Compensation (LPA / Annual)">
             <Input
               type="text"
-              value={qa.currentCtc || '0'}
+              value={qa.currentCtc ?? '0'}
               onChange={(e) => setQa({ currentCtc: e.target.value })}
             />
           </Field>
           <Field label="Expected Compensation">
             <Input
               type="text"
-              value={qa.expectedCtc || '0'}
+              value={qa.expectedCtc ?? '0'}
               onChange={(e) => setQa({ expectedCtc: e.target.value })}
             />
           </Field>
