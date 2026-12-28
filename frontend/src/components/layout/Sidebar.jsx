@@ -47,9 +47,9 @@ export function Sidebar({ metrics, mobileOpen = false, onClose }) {
   ];
 
   const dotClass = metrics.botStopping
-    ? 'bg-amber-500 dark:bg-amber-400 animate-pulse'
+    ? 'bg-rose-500 dark:bg-rose-400 animate-pulse'
     : metrics.botPaused
-      ? 'bg-amber-500 dark:bg-amber-400'
+      ? 'bg-sky-500 dark:bg-sky-400'
       : metrics.botRunning
         ? 'bg-emerald-500 dark:bg-emerald-400 animate-pulse'
         : 'bg-emerald-500';
@@ -116,7 +116,7 @@ export function Sidebar({ metrics, mobileOpen = false, onClose }) {
                       <span
                         className={`px-1.5 py-0.5 text-[11px] font-medium rounded-md tabular-nums ${
                           item.badgeTone === 'warning'
-                            ? 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:border-amber-500/20'
+                            ? 'bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-300 dark:border-indigo-500/20'
                             : 'bg-zinc-100 text-zinc-700 border border-zinc-200 dark:bg-zinc-800 dark:text-zinc-200 dark:border-zinc-700'
                         }`}
                       >

@@ -23,7 +23,7 @@ export function StickyPageHeader({
         <span
           aria-hidden={!dirty}
           className={`text-xs transition-opacity duration-150 ${
-            dirty ? 'text-amber-600 dark:text-amber-400 opacity-100' : 'opacity-0 pointer-events-none select-none'
+            dirty ? 'text-sky-600 dark:text-sky-400 opacity-100' : 'opacity-0 pointer-events-none select-none'
           }`}
         >
           Unsaved changes

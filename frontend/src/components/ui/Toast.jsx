@@ -9,9 +9,9 @@ const STYLES = {
     iconClass: 'text-emerald-600 dark:text-emerald-400',
   },
   warning: {
-    wrap: 'border-amber-200 bg-white/95 text-zinc-900 dark:border-amber-500/30 dark:bg-zinc-950/95 dark:text-zinc-100',
+    wrap: 'border-indigo-200 bg-white/95 text-zinc-900 dark:border-indigo-500/30 dark:bg-zinc-950/95 dark:text-zinc-100',
     icon: AlertTriangle,
-    iconClass: 'text-amber-600 dark:text-amber-400',
+    iconClass: 'text-indigo-600 dark:text-indigo-400',
   },
   error: {
     wrap: 'border-rose-200 bg-white/95 text-zinc-900 dark:border-rose-500/25 dark:bg-zinc-950/95 dark:text-zinc-100',

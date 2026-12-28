@@ -96,9 +96,9 @@ export function DashboardPage({ metrics, logs, refreshAll, refreshRuntime, patch
           botRunning: true,
           botPaused: false,
           botStopping: false,
-          currentStatus: res?.status || 'Initializing Browser',
+          currentStatus: res?.status || 'Searching Jobs...',
         });
-        toast.success('Automation started');
+        toast.success('Job search started');
       }
       await syncRuntime();
     } catch (err) {
@@ -119,7 +119,7 @@ export function DashboardPage({ metrics, logs, refreshAll, refreshRuntime, patch
     });
     try {
       await dashboardApi.stopBot();
-      toast.info('Stopping automation...');
+      toast.info('Stopping search...');
       await syncRuntime();
     } catch (err) {
       toast.error('Stop failed', err.response?.data?.detail || err.message);
@@ -134,15 +134,15 @@ export function DashboardPage({ metrics, logs, refreshAll, refreshRuntime, patch
     const nextPaused = !metrics.botPaused;
     patchMetrics?.({
       botPaused: nextPaused,
-      currentStatus: nextPaused ? 'Paused' : 'Resuming...',
+      currentStatus: nextPaused ? 'Paused' : 'Searching Jobs...',
     });
     try {
       const res = await dashboardApi.pauseBot();
       patchMetrics?.({
         botPaused: Boolean(res?.paused),
-        currentStatus: res?.status || (res?.paused ? 'Paused' : 'Running Automation'),
+        currentStatus: res?.status || (res?.paused ? 'Paused' : 'Searching Jobs...'),
       });
-      toast.info(res?.paused ? 'Automation paused' : 'Automation resumed');
+      toast.info(res?.paused ? 'Search paused' : 'Search resumed');
       await syncRuntime();
     } catch (err) {
       patchMetrics?.({ botPaused: metrics.botPaused });
@@ -251,7 +251,7 @@ export function DashboardPage({ metrics, logs, refreshAll, refreshRuntime, patch
       lower.includes('manual intervention') ||
       lower.includes('verification')
     ) {
-      return 'text-amber-600 dark:text-amber-200/90';
+      return 'text-sky-700 dark:text-sky-300';
     }
     if ((lower.includes('applied') && !lower.includes('already applied') && !lower.includes('skipped')) || lower.includes('successfully') || lower.includes('completed')) {
       return 'text-emerald-600 dark:text-emerald-400/90';
@@ -287,19 +287,19 @@ export function DashboardPage({ metrics, logs, refreshAll, refreshRuntime, patch
                 metrics.botStopping
                   ? 'bg-rose-500 animate-pulse'
                   : metrics.botPaused
-                    ? 'bg-amber-500'
+                    ? 'bg-sky-500'
                     : metrics.botRunning
                       ? 'bg-emerald-500 animate-pulse'
                       : 'bg-emerald-500'
               }`}
             />
-            <span className="max-w-[240px] truncate">
+            <span className="max-w-[260px] truncate">
               {metrics.botStopping
-                ? 'Stopping browser...'
+                ? 'Stopping...'
                 : metrics.botPaused
                   ? 'Paused'
                   : metrics.botRunning
-                    ? metrics.currentStatus || 'Running Automation'
+                    ? metrics.currentStatus || 'Searching Jobs...'
                     : 'Ready'}
             </span>
           </div>
@@ -328,17 +328,17 @@ export function DashboardPage({ metrics, logs, refreshAll, refreshRuntime, patch
                 onClick={handleStopBot}
               >
                 {pendingAction !== 'stop' && <Square className="w-3.5 h-3.5" />}
-                Stop Automation
+                Stop Search
               </Button>
             </>
           ) : (
             <Button
               variant="default"
+              icon={Search}
               loading={pendingAction === 'start'}
               onClick={handleStartBot}
             >
-              {pendingAction !== 'start' && <Play className="w-3.5 h-3.5" />}
-              Start Automation
+              {pendingAction === 'start' ? 'Starting...' : 'Search Jobs'}
             </Button>
           )}
         </div>
