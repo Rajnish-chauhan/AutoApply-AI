@@ -60,7 +60,7 @@ function renderInline(text, keyPrefix, depth = 0) {
           href={linkUrl}
           target="_blank"
           rel="noreferrer"
-          className="text-sky-400 underline underline-offset-2 hover:text-sky-300 break-all"
+          className="text-sky-400 underline underline-offset-2 hover:text-sky-300 [overflow-wrap:anywhere]"
         >
           {renderInline(linkLabel, `${keyPrefix}-al-${tokenIdx}`, depth + 1)}
         </a>,
@@ -74,7 +74,7 @@ function renderInline(text, keyPrefix, depth = 0) {
             href={urlClean}
             target="_blank"
             rel="noreferrer"
-            className="text-sky-400 underline underline-offset-2 hover:text-sky-300 break-all"
+            className="text-sky-400 underline underline-offset-2 hover:text-sky-300 [overflow-wrap:anywhere]"
           >
             {urlClean}
           </a>
