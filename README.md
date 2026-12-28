@@ -1,7 +1,6 @@
 # AutoApply AI (`AutoApplyJOB`)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![CI: GitHub Actions](https://img.shields.io/badge/CI-GitHub_Actions-2088FF.svg)](.github/workflows/ci.yml)
 [![Java](https://img.shields.io/badge/Java-25_LTS-orange.svg)](#tech-stack)
 [![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.2.1-6DB33F.svg)](#tech-stack)
 [![Spring AI](https://img.shields.io/badge/Spring_AI-2.1.1-6DB33F.svg)](#tech-stack)
@@ -22,12 +21,12 @@ An enterprise-grade, full-stack **Autonomous Job Search, ATS Form Autofill, AI E
 - [Tech Stack](#tech-stack)
 - [Repository Structure](#repository-structure)
 - [Quick Start](#quick-start)
-  - [Option A: Standalone Local Mode (No Docker Required)](#option-a-standalone-local-mode-no-docker-required)
-  - [Option B: Full Polyglot Stack (Docker Compose)](#option-b-full-polyglot-stack-docker-compose)
+  - [Standalone Local Mode](#standalone-local-mode)
+  - [Full Multi-Database Mode](#full-multi-database-mode)
   - [Playwright Browser Setup](#playwright-browser-setup)
 - [Environment Configuration](#environment-configuration)
 - [REST API Overview](#rest-api-overview)
-- [Testing & CI](#testing--ci)
+- [Testing & Verification](#testing--verification)
 - [License](#license)
 
 ---
@@ -110,10 +109,10 @@ flowchart LR
 | **Language & Framework** | Java 25 LTS, Spring Boot `4.2.1`, Spring WebMVC, Spring Validation, Spring WebSocket, Spring Mail, Actuator |
 | **AI & Document Processing** | Spring AI `2.1.1` (Ollama, OpenAI, Google GenAI, Anthropic, DeepSeek, PDF Document Reader), OpenPDF `4.0.1` |
 | **Automation & Scraping** | Microsoft Playwright `1.66.1`, Jsoup `1.24.1`, Apache Commons CSV `1.14.1` |
-| **Databases & Caching** | PostgreSQL 18, MySQL 8.4, MongoDB 8.0, Redis 7.4 (plus file-backed H2 `Postgres`/`MySQL` modes for standalone `local` runs) |
+| **Databases & Caching** | PostgreSQL, MySQL, MongoDB, Redis (plus file-backed H2 `Postgres`/`MySQL` modes for standalone `local` runs) |
 | **Security & API Docs** | AES-256-GCM (`CryptoService`), SpringDoc OpenAPI / Swagger UI `3.3.1` |
 | **Frontend** | React `19.3.1`, React Router `7.18.8`, Vite `8.4.6`, Tailwind CSS `4.3.5`, Axios `1.23.0`, Recharts `3.11.3`, Lucide React `1.96.0` |
-| **CI / Build** | Maven Wrapper (`mvnw` / `mvnw.cmd`), ESLint `10`, GitHub Actions (`.github/workflows/ci.yml`) |
+| **Build & Lint** | Maven Wrapper (`mvnw` / `mvnw.cmd`), ESLint `10` |
 
 ---
 
@@ -121,11 +120,8 @@ flowchart LR
 
 ```text
 AutoApplyJOB/
-├── .github/workflows/ci.yml                 # GitHub Actions CI: JDK 25 Maven tests + Node 24 lint & build
-├── docker/                                  # Postgres & MySQL container initialization SQL scripts
-├── docker-compose.yml                       # Postgres 18, MySQL 8.4, MongoDB 8, Redis 7.4, optional Ollama
-├── .env.example                             # Environment variables template
-├── autoapply-backend/
+├── backend/
+│   ├── .env.example                         # Backend environment variables template
 │   ├── pom.xml                              # Spring Boot 4.2.1, Spring AI 2.1.1, Java 25 dependencies
 │   ├── mvnw / mvnw.cmd                      # Bundled Maven Wrapper
 │   └── src/
@@ -142,23 +138,25 @@ AutoApplyJOB/
 │       │   │   ├── service/                 # ResumeParser, TailoredPdf, SmtpOutreach, ContactExtractor, Analytics
 │       │   │   └── web/                     # REST Controllers, validated DTO records, GlobalExceptionHandler
 │       │   └── resources/
-│       │       ├── application.yml          # Default multi-DB production/docker configuration
-│       │       ├── application-local.yml    # Standalone zero-Docker local profile (H2 PG/MySQL + Ollama)
+│       │       ├── application.yml          # Default multi-DB PostgreSQL + MySQL + MongoDB + Redis config
+│       │       ├── application-local.yml    # Standalone local profile (H2 Postgres/MySQL + Ollama)
 │       │       └── application-dev.yml      # Development logging overrides
 │       └── test/                            # Unit tests & @SpringBootTest H2 + MockMvc integration suite
-└── autoapply-frontend/
-    ├── index.html                           # Zero-FOUC theme bootstrap script + Inter/JetBrains Mono fonts
-    ├── package.json                         # React 19.3.1, Vite 8.4.6, Tailwind CSS 4.3.5
-    ├── vite.config.js                       # Vite dev proxy -> http://localhost:8080 (/api, /ws)
-    └── src/
-        ├── api/client.js                    # Typed domain REST wrappers
-        ├── hooks/useBotStream.js            # Live SSE log + bot status stream & metrics polling
-        ├── utils/                           # formState.js (snapshot diff), emailDraft.js (subject/body split)
-        ├── components/
-        │   ├── common/                      # MarkdownMessage, MetricCard, StatusBadge, TagChipInput, ThemeToggle
-        │   ├── layout/                      # Sidebar, TopNavbar, StickyPageHeader
-        │   └── ui/                          # Badge, Button, Card, Input, Switch, Toast, ThemeProvider
-        └── pages/                           # Dashboard, History, Suggestions, Approvals, Contacts, Settings, Profile, Credentials
+├── frontend/
+│   ├── index.html                           # Zero-FOUC theme bootstrap script + Inter/JetBrains Mono fonts
+│   ├── package.json                         # React 19.3.1, Vite 8.4.6, Tailwind CSS 4.3.5
+│   ├── vite.config.js                       # Vite dev proxy -> http://localhost:8080 (/api, /ws)
+│   └── src/
+│       ├── api/client.js                    # Typed domain REST wrappers
+│       ├── hooks/useBotStream.js            # Live SSE log + bot status stream & metrics polling
+│       ├── utils/                           # formState.js (snapshot diff), emailDraft.js (subject/body split)
+│       ├── components/
+│       │   ├── common/                      # MarkdownMessage, MetricCard, StatusBadge, TagChipInput, ThemeToggle
+│       │   ├── layout/                      # Sidebar, TopNavbar, StickyPageHeader
+│       │   └── ui/                          # Badge, Button, Card, Input, Switch, Toast, ThemeProvider
+│       └── pages/                           # Dashboard, History, Suggestions, Approvals, Contacts, Settings, Profile, Credentials
+├── LICENSE
+└── README.md
 ```
 
 ---
@@ -168,31 +166,31 @@ AutoApplyJOB/
 ### Prerequisites
 - **Java 25 JDK** (Temurin / Oracle JDK 25)
 - **Node.js 24+** & npm
-- **Docker Desktop** (for Option B) *or* local **Ollama** (for zero-Docker local AI)
+- **Ollama** (for local LLMs) or any Cloud AI API key (Gemini, OpenAI, Claude, DeepSeek, Groq)
 
 ---
 
-### Option A: Standalone Local Mode (No Docker Required)
+### Standalone Local Mode
 
-Uses file-backed H2 databases in **PostgreSQL** and **MySQL** compatibility modes under `./data/` with local **Ollama** or any **Cloud API Key** configured in UI:
+Uses file-backed H2 databases in **PostgreSQL** and **MySQL** compatibility modes under `backend/data/` with local **Ollama** or any **Cloud API Key** configured in UI:
 
 **1. Start Backend (`local` profile):**
 ```powershell
 # Windows PowerShell
-cd autoapply-backend
+cd backend
 $env:SPRING_PROFILES_ACTIVE="local"
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local"
 ```
 
 ```bash
 # macOS / Linux
-cd autoapply-backend
+cd backend
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
 **2. Start Frontend (`http://localhost:5173`):**
 ```bash
-cd autoapply-frontend
+cd frontend
 npm install
 npm run dev
 ```
@@ -201,24 +199,19 @@ Open **`http://localhost:5173`**. Configure **Local Ollama** (e.g., `ollama pull
 
 ---
 
-### Option B: Full Polyglot Stack (Docker Compose)
+### Full Multi-Database Mode
 
-Runs dedicated **PostgreSQL 18**, **MySQL 8.4**, **MongoDB 8.0**, **Redis 7.4**, and optionally **Ollama**:
+When running dedicated **PostgreSQL**, **MySQL**, **MongoDB**, and **Redis** instances locally or remotely:
 
 ```bash
+cd backend
 cp .env.example .env
-docker compose up -d
-# Optional: start containerized Ollama too
-docker compose --profile local-ai up -d
-```
-
-Then start backend & frontend:
-```bash
-cd autoapply-backend
+# Edit .env with your database credentials and crypto key
 ./mvnw spring-boot:run
 ```
+
 ```bash
-cd autoapply-frontend
+cd frontend
 npm install
 npm run dev
 ```
@@ -235,7 +228,7 @@ npm run dev
 Automation attaches to Microsoft Edge by default. To install bundled Chromium for Playwright instead:
 
 ```bash
-cd autoapply-backend
+cd backend
 ./mvnw exec:java -e -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.args="install chromium"
 ```
 
@@ -243,7 +236,7 @@ cd autoapply-backend
 
 ## Environment Configuration
 
-All settings in `.env.example` have safe development defaults and can also be updated dynamically from the UI:
+All settings in `backend/.env.example` have safe development defaults and can also be updated dynamically from the UI:
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -271,19 +264,17 @@ All settings in `.env.example` have safe development defaults and can also be up
 
 ---
 
-## Testing & CI
-
-Every push and pull request to `main` runs automated verification via [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
+## Testing & Verification
 
 - **Backend Suite** (25 unit & `@SpringBootTest` MockMvc integration tests covering Dual-JPA H2 compatibility, AES-256-GCM cryptography, profile/QA validation, multipart PDF upload/parsing, SMTP port/format/handshake guards, outreach drafts, AI prompt isolation, and OpenPDF export):
   ```bash
-  cd autoapply-backend
+  cd backend
   ./mvnw -B test
   ```
 
 - **Frontend Lint & Production Build** (`ESLint` + `Vite 8`):
   ```bash
-  cd autoapply-frontend
+  cd frontend
   npm run lint
   npm run build
   ```
