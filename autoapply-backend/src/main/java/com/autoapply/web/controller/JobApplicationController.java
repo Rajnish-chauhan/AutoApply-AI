@@ -2,6 +2,10 @@ package com.autoapply.web.controller;
 
 import com.autoapply.automation.BotOrchestratorService;
 import com.autoapply.automation.StatusTrackerService;
+import com.autoapply.domain.mongo.document.ScrapedJobDocument;
+import com.autoapply.domain.mongo.repository.ScrapedJobDocumentRepository;
+import com.autoapply.domain.mysql.entity.RecruiterContact;
+import com.autoapply.domain.mysql.repository.RecruiterContactRepository;
 import com.autoapply.domain.postgres.entity.JobApplication;
 import com.autoapply.domain.postgres.repository.JobApplicationRepository;
 import com.autoapply.service.JobApplicationService;
@@ -11,27 +15,40 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @RestController
 @RequestMapping("/api/jobs")
 public class JobApplicationController {
 
+    private static final Pattern EMAIL_PATTERN =
+            Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
+
     private final JobApplicationService jobApplicationService;
     private final JobApplicationRepository jobApplicationRepository;
+    private final RecruiterContactRepository recruiterContactRepository;
+    private final ScrapedJobDocumentRepository scrapedJobDocumentRepository;
     private final BotOrchestratorService botOrchestratorService;
     private final StatusTrackerService statusTrackerService;
 
     public JobApplicationController(
             JobApplicationService jobApplicationService,
             JobApplicationRepository jobApplicationRepository,
+            RecruiterContactRepository recruiterContactRepository,
+            ScrapedJobDocumentRepository scrapedJobDocumentRepository,
             BotOrchestratorService botOrchestratorService,
             StatusTrackerService statusTrackerService) {
         this.jobApplicationService = jobApplicationService;
         this.jobApplicationRepository = jobApplicationRepository;
+        this.recruiterContactRepository = recruiterContactRepository;
+        this.scrapedJobDocumentRepository = scrapedJobDocumentRepository;
         this.botOrchestratorService = botOrchestratorService;
         this.statusTrackerService = statusTrackerService;
     }
@@ -42,8 +59,103 @@ public class JobApplicationController {
     }
 
     @GetMapping("/suggestions")
-    public List<JobApplication> getSuggestions() {
-        return jobApplicationService.getSuggestions();
+    public List<SuggestionResponse> getSuggestions() {
+        List<JobApplication> suggestions = jobApplicationService.getSuggestions();
+        Map<String, String> emailByUrl = new HashMap<>();
+        Map<String, String> emailByCompany = new HashMap<>();
+
+        try {
+            for (RecruiterContact c : recruiterContactRepository.findAllByOrderByCreatedAtDesc()) {
+                if (c.getEmail() != null && !c.getEmail().isBlank()) {
+                    if (c.getJobUrl() != null && !c.getJobUrl().isBlank()) {
+                        emailByUrl.putIfAbsent(c.getJobUrl(), c.getEmail().trim());
+                    }
+                    if (c.getCompany() != null && !c.getCompany().isBlank()) {
+                        emailByCompany.putIfAbsent(c.getCompany().trim().toLowerCase(), c.getEmail().trim());
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        return suggestions.stream()
+                .map(job -> {
+                    String resolvedEmail = resolveSuggestionEmail(job, emailByUrl, emailByCompany);
+                    String careerUrl = resolveCareerUrl(job);
+                    return new SuggestionResponse(
+                            job.getId(),
+                            job.getUrl(),
+                            job.getTitle(),
+                            job.getCompany(),
+                            job.getPlatform(),
+                            job.getStatus(),
+                            job.getDetail(),
+                            job.getMatchScore(),
+                            job.getAiReason(),
+                            resolvedEmail,
+                            careerUrl,
+                            job.getCreatedAt(),
+                            job.getUpdatedAt());
+                })
+                .toList();
+    }
+
+    private String resolveSuggestionEmail(
+            JobApplication job,
+            Map<String, String> emailByUrl,
+            Map<String, String> emailByCompany) {
+        if (job.getDetail() != null) {
+            Matcher m = EMAIL_PATTERN.matcher(job.getDetail());
+            if (m.find()) {
+                return m.group();
+            }
+        }
+        if (job.getUrl() != null && emailByUrl.containsKey(job.getUrl())) {
+            return emailByUrl.get(job.getUrl());
+        }
+        try {
+            ScrapedJobDocument doc = job.getUrl() != null
+                    ? scrapedJobDocumentRepository.findByUrl(job.getUrl()).orElse(null)
+                    : null;
+            if (doc != null && doc.getExtractedEmails() != null && !doc.getExtractedEmails().isEmpty()) {
+                return doc.getExtractedEmails().getFirst();
+            }
+        } catch (Exception ignored) {
+        }
+        if (job.getCompany() != null) {
+            String byComp = emailByCompany.get(job.getCompany().trim().toLowerCase());
+            if (byComp != null) {
+                return byComp;
+            }
+        }
+        return "";
+    }
+
+    private String resolveCareerUrl(JobApplication job) {
+        String detail = job.getDetail() != null ? job.getDetail().trim() : "";
+        if (detail.startsWith("Career Page:")) {
+            return detail.substring("Career Page:".length()).trim();
+        }
+        if (detail.startsWith("Career Link:")) {
+            return detail.substring("Career Link:".length()).trim();
+        }
+        return job.getUrl() != null ? job.getUrl() : "";
+    }
+
+    public record SuggestionResponse(
+            Long id,
+            String url,
+            String title,
+            String company,
+            String platform,
+            String status,
+            String detail,
+            Integer matchScore,
+            String aiReason,
+            String suggestedEmail,
+            String careerUrl,
+            Instant createdAt,
+            Instant updatedAt) {
     }
 
     @PostMapping("/suggestions/{id}/mark-applied")

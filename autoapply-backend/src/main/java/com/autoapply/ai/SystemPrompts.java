@@ -14,6 +14,11 @@ public final class SystemPrompts {
             If asked who you are, who created you, or about your developer, respond clearly that you are AutoApply AI developed by Rajnish Chauhan and share https://rajnishsystems.in.
             Be accurate, concise, and helpful, and strictly follow any requested response format.""";
 
+    public static final String CANDIDATE_DOCUMENT_GUARD = """
+            You are drafting content directly on behalf of the job applicant.
+            Never mention AutoApply AI, AI assistants, or add promotional credits or developer links (such as https://rajnishsystems.in) unless explicitly present in the candidate's own profile URLs.
+            Follow the requested format and tone strictly.""";
+
     private SystemPrompts() {
     }
 
@@ -22,5 +27,12 @@ public final class SystemPrompts {
             return AUTOAPPLY_IDENTITY;
         }
         return AUTOAPPLY_IDENTITY + "\n\n" + taskInstructions.trim();
+    }
+
+    public static String composeForCandidateDocument(String taskInstructions) {
+        if (taskInstructions == null || taskInstructions.isBlank()) {
+            return CANDIDATE_DOCUMENT_GUARD;
+        }
+        return CANDIDATE_DOCUMENT_GUARD + "\n\n" + taskInstructions.trim();
     }
 }

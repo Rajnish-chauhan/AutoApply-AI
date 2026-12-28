@@ -16,5 +16,9 @@ class SystemPromptsTest {
         String composed = SystemPrompts.compose("Respond ONLY with JSON.");
         assertTrue(composed.contains("https://rajnishsystems.in"));
         assertTrue(composed.contains("Respond ONLY with JSON."));
+
+        String candidateGuard = SystemPrompts.composeForCandidateDocument("Draft email.");
+        assertTrue(candidateGuard.contains("Never mention AutoApply AI"));
+        assertTrue(candidateGuard.contains("Draft email."));
     }
 }

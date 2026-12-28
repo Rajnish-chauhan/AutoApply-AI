@@ -195,7 +195,14 @@ public class DynamicAiClientFactory {
     }
 
     public String callWithRetry(String taskSystemPrompt, String userPrompt) {
-        String effectiveSystemPrompt = SystemPrompts.compose(taskSystemPrompt);
+        return executeWithRetry(SystemPrompts.compose(taskSystemPrompt), userPrompt);
+    }
+
+    public String callForCandidateWithRetry(String taskSystemPrompt, String userPrompt) {
+        return executeWithRetry(SystemPrompts.composeForCandidateDocument(taskSystemPrompt), userPrompt);
+    }
+
+    private String executeWithRetry(String effectiveSystemPrompt, String userPrompt) {
         Exception lastEx = null;
         for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
             try {

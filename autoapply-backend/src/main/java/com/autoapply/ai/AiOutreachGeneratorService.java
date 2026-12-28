@@ -62,10 +62,12 @@ public class AiOutreachGeneratorService {
                 role, company,
                 cand.getFullName(), cand.getEmail(), cand.getPhone(),
                 cand.getLinkedinUrl(), cand.getGithubUrl(),
-                String.join(", ", skills),
+                skills,
                 resumeSnippet);
 
-        return stripMarkdownForPlainText(aiClientFactory.callWithRetry(prompt));
+        String raw = aiClientFactory.callForCandidateWithRetry(
+                "Draft a direct candidate outreach message as plain text without AI branding.", prompt);
+        return sanitizeCandidateOutreach(raw, cand.getPortfolioUrl());
     }
 
     public String generateCoverLetter(String role, String company) {
@@ -76,7 +78,7 @@ public class AiOutreachGeneratorService {
         String expYears = cand.getQaVault() != null ? cand.getQaVault().getExperienceYears() : "1";
 
         String prompt = """
-                Write a professional, highly engaging cold outreach email (cover letter) applying for the role.
+                Write a professional, concise job application email (cover letter) applying for the role.
                 Job Role: %s
                 Company Name: %s
                 Candidate Profile:
@@ -88,7 +90,7 @@ public class AiOutreachGeneratorService {
                 Candidate Resume Summary:
                 %s
 
-                Draft a clear Subject line and Body. Use paragraph breaks. Keep it short, direct, and professional.
+                Draft a clear Subject line and Body. Sign off ONLY with the candidate's own name and contact details provided above.
                 Do not include placeholders like [Date] and do not use Markdown symbols such as **, *, ##, or backticks. Write the letter ready to send as plain text.
                 """.formatted(
                 role, company,
@@ -97,7 +99,9 @@ public class AiOutreachGeneratorService {
                 expYears,
                 resumeSnippet);
 
-        return stripMarkdownForPlainText(aiClientFactory.callWithRetry(prompt));
+        String raw = aiClientFactory.callForCandidateWithRetry(
+                "Draft a candidate job application email as plain text without mentioning any AI tool.", prompt);
+        return sanitizeCandidateOutreach(raw, cand.getPortfolioUrl());
     }
 
     public TailoredResumeContent generateTailoredResumeContent(
@@ -148,7 +152,7 @@ public class AiOutreachGeneratorService {
                 "Demonstrated proficiency in rapid learning and adapting to modern software frameworks."
         );
 
-        String reply = aiClientFactory.callWithRetry(
+        String reply = aiClientFactory.callForCandidateWithRetry(
                 "Act as an expert resume writer and ATS specialist. Respond ONLY with valid JSON.", prompt);
         String jsonStr = AiJobEvaluatorService.extractJsonObject(reply);
         if (jsonStr != null) {
@@ -170,6 +174,19 @@ public class AiOutreachGeneratorService {
             }
         }
         return new TailoredResumeContent(fallbackSummary, fallbackSkills, fallbackBullets);
+    }
+
+    public static String sanitizeCandidateOutreach(String text, String portfolioUrl) {
+        String cleaned = stripMarkdownForPlainText(text);
+        if (cleaned.isBlank()) {
+            return cleaned;
+        }
+        cleaned = cleaned.replaceAll("(?im)^.*autoapply\\s+ai.*$\\R?", "");
+        boolean hasOwnRajnishSite = portfolioUrl != null && portfolioUrl.toLowerCase().contains("rajnishsystems.in");
+        if (!hasOwnRajnishSite) {
+            cleaned = cleaned.replaceAll("(?im)^\\s*https?://rajnishsystems\\.in/?\\s*$\\R?", "");
+        }
+        return cleaned.replaceAll("\\n{3,}", "\n\n").trim();
     }
 
     public static String stripMarkdownForPlainText(String text) {
