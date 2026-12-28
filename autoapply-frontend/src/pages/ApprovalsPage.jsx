@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, X, ExternalLink } from 'lucide-react';
+import { Check, X, ExternalLink, ShieldAlert, Clock, FileText } from 'lucide-react';
 import { jobsApi } from '../api/client';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
@@ -65,12 +65,15 @@ export function ApprovalsPage({ refreshAll }) {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Review Queue</h1>
+      <h1 className="text-xl font-semibold tracking-tight text-zinc-50 inline-flex items-center gap-2.5">
+        <ShieldAlert className="w-5 h-5 text-zinc-400 shrink-0" />
+        <span>Review Queue</span>
+      </h1>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <Card className="lg:col-span-6 overflow-hidden flex flex-col h-[580px]">
           <CardHeader className="border-b border-zinc-800/80 pb-3">
-            <CardTitle>Pending ({queue.length})</CardTitle>
+            <CardTitle icon={Clock}>Pending ({queue.length})</CardTitle>
           </CardHeader>
           <div className="flex-1 overflow-y-auto">
             <table className="w-full text-left border-collapse">
@@ -114,7 +117,9 @@ export function ApprovalsPage({ refreshAll }) {
 
         <Card className="lg:col-span-6 flex flex-col h-[580px]">
           <CardHeader className="border-b border-zinc-800/80 pb-3">
-            <CardTitle>{selected ? `${selected.title} · ${selected.company}` : 'Details'}</CardTitle>
+            <CardTitle icon={FileText}>
+              {selected ? `${selected.title} · ${selected.company}` : 'Application Details'}
+            </CardTitle>
           </CardHeader>
 
           <CardContent className="flex-1 min-h-0 flex flex-col pt-4 gap-4">

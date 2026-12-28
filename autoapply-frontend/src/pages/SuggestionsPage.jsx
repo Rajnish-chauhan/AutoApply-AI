@@ -6,6 +6,8 @@ import {
   ExternalLink,
   Check,
   Mail,
+  MailCheck,
+  MailWarning,
   RotateCcw,
   Paperclip,
   PenSquare,
@@ -324,10 +326,14 @@ export function SuggestionsPage({ refreshAll }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Outreach Queue</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-50 inline-flex items-center gap-2.5">
+            <Send className="w-5 h-5 text-zinc-400 shrink-0" />
+            <span>Email Outreach</span>
+          </h1>
           <Link to="/credentials">
-            <Badge variant={smtpStatus.configured ? 'success' : 'warning'}>
-              {smtpStatus.configured ? `SMTP: ${smtpStatus.senderEmail}` : 'Configure SMTP'}
+            <Badge variant={smtpStatus.configured ? 'success' : 'warning'} className="gap-1.5">
+              {smtpStatus.configured ? <MailCheck className="w-3 h-3" /> : <MailWarning className="w-3 h-3" />}
+              {smtpStatus.configured ? `Email Connected · ${smtpStatus.senderEmail}` : 'Connect Email (SMTP)'}
             </Badge>
           </Link>
         </div>
@@ -436,14 +442,14 @@ export function SuggestionsPage({ refreshAll }) {
 
         <Card className="lg:col-span-7 flex flex-col h-[640px]">
           <CardHeader className="border-b border-zinc-800/80 pb-3 flex-row items-center justify-between space-y-0">
-            <CardTitle>
+            <CardTitle icon={composerMode === 'compose' ? PenSquare : Mail}>
               {composerMode === 'compose'
-                ? 'New Email'
+                ? 'Compose Email'
                 : selectedJob
                   ? `${selectedJob.title} · ${selectedJob.company}`
                   : composerMode === 'draft'
                     ? subject || 'Saved Draft'
-                    : 'Composer'}
+                    : 'Message Composer'}
             </CardTitle>
 
             {composerOpen && (

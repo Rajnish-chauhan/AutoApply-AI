@@ -4,6 +4,7 @@ import { Badge } from '../ui/Badge';
 
 export function StickyPageHeader({
   title,
+  icon: Icon,
   meta,
   saveLabel = 'Save Changes',
   saving = false,
@@ -12,7 +13,10 @@ export function StickyPageHeader({
   return (
     <div className="sticky top-14 z-10 -mx-4 md:-mx-6 px-4 md:px-6 py-3 bg-[#09090b]/95 backdrop-blur-sm border-b border-zinc-800/70 flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight text-zinc-50">{title}</h1>
+        <h1 className="text-xl font-semibold tracking-tight text-zinc-50 inline-flex items-center gap-2.5">
+          {Icon && <Icon className="w-5 h-5 text-zinc-400 shrink-0" />}
+          <span>{title}</span>
+        </h1>
         {meta && <div className="mt-0.5">{meta}</div>}
       </div>
 

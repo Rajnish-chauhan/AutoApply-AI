@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, Radar, Download, Search, ExternalLink } from 'lucide-react';
+import { RefreshCw, Radar, Download, Search, ExternalLink, ClipboardList } from 'lucide-react';
 import { jobsApi } from '../api/client';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { Button } from '../components/ui/Button';
@@ -73,7 +73,10 @@ export function HistoryPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Applications</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-50 inline-flex items-center gap-2.5">
+            <ClipboardList className="w-5 h-5 text-zinc-400 shrink-0" />
+            <span>Applications</span>
+          </h1>
           <p className="text-xs text-zinc-400 mt-0.5 tabular-nums">
             {filtered.length} / {rows.length}
           </p>

@@ -1,11 +1,17 @@
 import { useEffect, useState } from 'react';
-import { ShieldCheck, Eye, EyeOff } from 'lucide-react';
+import { ShieldCheck, Eye, EyeOff, Link2, Globe, MailCheck } from 'lucide-react';
 import { credentialsApi } from '../api/client';
-import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
 import { Field, Input } from '../components/ui/Input';
 import { Badge } from '../components/ui/Badge';
 import { StickyPageHeader } from '../components/layout/StickyPageHeader';
 import { useToast } from '../components/ui/toastContext';
+
+const EMAIL_PRESETS = [
+  { label: 'Gmail', host: 'smtp.gmail.com', port: 587 },
+  { label: 'Outlook / 365', host: 'smtp.office365.com', port: 587 },
+  { label: 'Zoho Mail', host: 'smtp.zoho.com', port: 587 },
+];
 
 export function CredentialsPage() {
   const toast = useToast();
@@ -38,7 +44,7 @@ export function CredentialsPage() {
   if (!form) {
     return (
       <div className="rounded-lg border border-zinc-800 bg-[#111114] p-6 text-sm text-zinc-400">
-        Loading saved credentials...
+        Loading connected accounts...
       </div>
     );
   }
@@ -55,11 +61,15 @@ export function CredentialsPage() {
 
   const toggleReveal = (key) => setRevealed((prev) => ({ ...prev, [key]: !prev[key] }));
 
+  const smtpConfigured = Boolean(
+    form.smtpServer?.trim() && form.smtpEmail?.trim() && (form.hasSmtpPassword || passwords.smtpPassword.trim()),
+  );
+
   const handleSave = async (e) => {
     e.preventDefault();
     const portNum = form.smtpPort === '' ? 587 : Number(form.smtpPort);
     if (!Number.isFinite(portNum) || portNum < 1 || portNum > 65535) {
-      toast.error('Invalid SMTP port', 'Enter a valid port number between 1 and 65535.');
+      toast.error('Invalid email server port', 'Enter a valid port number between 1 and 65535.');
       return;
     }
     setSaving(true);
@@ -77,9 +87,9 @@ export function CredentialsPage() {
       setForm(saved);
       setPasswords({ indeedPassword: '', naukriPassword: '', linkedinPassword: '', smtpPassword: '' });
       setDirty(false);
-      toast.success('Credentials saved', 'All secrets encrypted with AES-256-GCM at rest.');
+      toast.success('Connected accounts saved', 'All credentials are encrypted with AES-256-GCM at rest.');
     } catch (err) {
-      toast.error('Failed to save credentials', err.response?.data?.detail || err.message);
+      toast.error('Failed to save accounts', err.response?.data?.detail || err.message);
     } finally {
       setSaving(false);
     }
@@ -117,11 +127,12 @@ export function CredentialsPage() {
   return (
     <form onSubmit={handleSave} className="space-y-5 max-w-4xl">
       <StickyPageHeader
-        title="Accounts & SMTP"
+        title="Connected Accounts"
+        icon={Link2}
         meta={
           <p className="text-xs text-zinc-400 flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            Encrypted at rest
+            AES-256-GCM encrypted at rest
           </p>
         }
         saveLabel="Save Credentials"
@@ -131,7 +142,10 @@ export function CredentialsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Job Portals</CardTitle>
+          <CardTitle icon={Globe}>Job Portal Accounts</CardTitle>
+          <CardDescription>
+            Sign-in credentials used by browser automation when applying on supported portals.
+          </CardDescription>
         </CardHeader>
         <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Field label="Indeed Email / Username">
@@ -139,6 +153,7 @@ export function CredentialsPage() {
               type="text"
               value={form.indeedEmail || ''}
               onChange={(e) => updateForm({ indeedEmail: e.target.value })}
+              placeholder="you@example.com"
             />
           </Field>
           {renderSecretField('Indeed Password', 'indeedPassword', form.hasIndeedPassword, 'Enter password...')}
@@ -148,6 +163,7 @@ export function CredentialsPage() {
               type="text"
               value={form.naukriEmail || ''}
               onChange={(e) => updateForm({ naukriEmail: e.target.value })}
+              placeholder="you@example.com"
             />
           </Field>
           {renderSecretField('Naukri Password', 'naukriPassword', form.hasNaukriPassword, 'Enter password...')}
@@ -157,6 +173,7 @@ export function CredentialsPage() {
               type="text"
               value={form.linkedinEmail || ''}
               onChange={(e) => updateForm({ linkedinEmail: e.target.value })}
+              placeholder="you@example.com"
             />
           </Field>
           {renderSecretField('LinkedIn Password', 'linkedinPassword', form.hasLinkedinPassword, 'Enter password...')}
@@ -164,46 +181,77 @@ export function CredentialsPage() {
       </Card>
 
       <Card>
-        <CardHeader>
-          <CardTitle>SMTP Mail</CardTitle>
+        <CardHeader className="space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle icon={MailCheck}>Outbound Email (SMTP)</CardTitle>
+            <Badge variant={smtpConfigured ? 'success' : 'warning'}>
+              {smtpConfigured ? `Connected · ${form.smtpEmail}` : 'Not Configured'}
+            </Badge>
+          </div>
+          <CardDescription>
+            Sender mailbox used to deliver emails from Email Outreach and Contacts.
+          </CardDescription>
         </CardHeader>
-        <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Field label="SMTP Host">
-            <Input
-              type="text"
-              value={form.smtpServer || ''}
-              onChange={(e) => updateForm({ smtpServer: e.target.value })}
-              placeholder="smtp.gmail.com"
-            />
-          </Field>
-          <Field label="SMTP Port">
-            <Input
-              type="number"
-              min={1}
-              max={65535}
-              value={form.smtpPort ?? 587}
-              onChange={(e) => {
-                const raw = e.target.value;
-                if (raw === '') {
-                  updateForm({ smtpPort: '' });
-                  return;
-                }
-                const parsed = Number.parseInt(raw, 10);
-                if (!Number.isNaN(parsed)) {
-                  updateForm({ smtpPort: parsed });
-                }
-              }}
-            />
-          </Field>
-          <Field label="Sender Email">
-            <Input
-              type="email"
-              value={form.smtpEmail || ''}
-              onChange={(e) => updateForm({ smtpEmail: e.target.value })}
-              placeholder="you@gmail.com"
-            />
-          </Field>
-          {renderSecretField('App Password', 'smtpPassword', form.hasSmtpPassword, 'Enter SMTP app password...')}
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-zinc-500 mr-1">Provider presets:</span>
+            {EMAIL_PRESETS.map((preset) => {
+              const active = form.smtpServer?.trim().toLowerCase() === preset.host;
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => updateForm({ smtpServer: preset.host, smtpPort: preset.port })}
+                  className={`rounded border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                    active
+                      ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
+                      : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Field label="Mail Server (SMTP Host)">
+              <Input
+                type="text"
+                value={form.smtpServer || ''}
+                onChange={(e) => updateForm({ smtpServer: e.target.value })}
+                placeholder="smtp.gmail.com"
+              />
+            </Field>
+            <Field label="Server Port (TLS / SSL)">
+              <Input
+                type="number"
+                min={1}
+                max={65535}
+                value={form.smtpPort ?? 587}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (raw === '') {
+                    updateForm({ smtpPort: '' });
+                    return;
+                  }
+                  const parsed = Number.parseInt(raw, 10);
+                  if (!Number.isNaN(parsed)) {
+                    updateForm({ smtpPort: parsed });
+                  }
+                }}
+              />
+            </Field>
+            <Field label="Sender Email">
+              <Input
+                type="email"
+                value={form.smtpEmail || ''}
+                onChange={(e) => updateForm({ smtpEmail: e.target.value })}
+                placeholder="you@gmail.com"
+              />
+            </Field>
+            {renderSecretField('App Password', 'smtpPassword', form.hasSmtpPassword, '16-character app password')}
+          </div>
         </CardContent>
       </Card>
     </form>

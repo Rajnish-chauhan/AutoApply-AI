@@ -13,8 +13,13 @@ export function CardHeader({ children, className = '' }) {
   return <div className={`flex flex-col gap-1 px-5 pt-5 pb-3 ${className}`}>{children}</div>;
 }
 
-export function CardTitle({ children, className = '' }) {
-  return <h3 className={`text-sm font-semibold tracking-tight text-zinc-100 ${className}`}>{children}</h3>;
+export function CardTitle({ children, icon: Icon, className = '' }) {
+  return (
+    <h3 className={`inline-flex items-center gap-2 text-sm font-semibold tracking-tight text-zinc-100 ${className}`}>
+      {Icon && <Icon className="w-4 h-4 text-zinc-400 shrink-0" />}
+      <span>{children}</span>
+    </h3>
+  );
 }
 
 export function CardDescription({ children, className = '' }) {

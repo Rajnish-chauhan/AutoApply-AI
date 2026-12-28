@@ -1,6 +1,18 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { MessageCircle, Copy, Mail, RefreshCw, Search, Phone, RotateCcw, Save } from 'lucide-react';
+import {
+  MessageCircle,
+  Copy,
+  Mail,
+  MailCheck,
+  MailWarning,
+  RefreshCw,
+  Search,
+  Phone,
+  RotateCcw,
+  Save,
+  Users,
+} from 'lucide-react';
 import { contactsApi } from '../api/client';
 import { splitEmailSubjectAndBody } from '../utils/emailDraft';
 import { Button } from '../components/ui/Button';
@@ -173,10 +185,14 @@ export function ContactsPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Contacts</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-50 inline-flex items-center gap-2.5">
+            <Users className="w-5 h-5 text-zinc-400 shrink-0" />
+            <span>Contacts</span>
+          </h1>
           <Link to="/credentials">
-            <Badge variant={smtpStatus.configured ? 'success' : 'warning'}>
-              {smtpStatus.configured ? `SMTP: ${smtpStatus.senderEmail}` : 'Configure SMTP'}
+            <Badge variant={smtpStatus.configured ? 'success' : 'warning'} className="gap-1.5">
+              {smtpStatus.configured ? <MailCheck className="w-3 h-3" /> : <MailWarning className="w-3 h-3" />}
+              {smtpStatus.configured ? `Email Connected · ${smtpStatus.senderEmail}` : 'Connect Email (SMTP)'}
             </Badge>
           </Link>
         </div>
@@ -265,7 +281,7 @@ export function ContactsPage() {
           <Card className="lg:col-span-7 flex flex-col h-[620px]">
             <CardHeader className="border-b border-zinc-800/80 pb-3 flex-row items-center justify-between space-y-0">
               <div>
-                <CardTitle>{selected ? `${selected.role} · ${selected.company}` : 'Contact'}</CardTitle>
+                <CardTitle icon={Mail}>{selected ? `${selected.role} · ${selected.company}` : 'Recruiter Details'}</CardTitle>
                 {selected && (
                   <CardDescription>
                     {selected.recruiterName || 'Hiring Contact'} · {selected.platform}

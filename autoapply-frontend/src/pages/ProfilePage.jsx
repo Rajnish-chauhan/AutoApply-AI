@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Upload, FileCheck } from 'lucide-react';
+import { Upload, FileCheck, UserCircle, User, FileText, ClipboardList, Code2 } from 'lucide-react';
 import { profileApi } from '../api/client';
 import { TagChipInput } from '../components/common/TagChipInput';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
@@ -104,11 +104,17 @@ export function ProfilePage() {
 
   return (
     <form onSubmit={handleSave} className="space-y-5 max-w-5xl">
-      <StickyPageHeader title="Resume & Profile" saveLabel="Save Profile" saving={saving} dirty={dirty} />
+      <StickyPageHeader
+        title="Resume & Profile"
+        icon={UserCircle}
+        saveLabel="Save Profile"
+        saving={saving}
+        dirty={dirty}
+      />
 
       <Card>
         <CardHeader>
-          <CardTitle>Personal Details</CardTitle>
+          <CardTitle icon={User}>Personal Details</CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Field label="Full Name">
@@ -170,7 +176,7 @@ export function ProfilePage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Links &amp; Resume PDF</CardTitle>
+          <CardTitle icon={FileText}>Links &amp; Resume PDF</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -232,7 +238,7 @@ export function ProfilePage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Application Form Defaults</CardTitle>
+          <CardTitle icon={ClipboardList}>Application Form Defaults</CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Field label="Total Experience (Years)">
@@ -298,7 +304,7 @@ export function ProfilePage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Technical Skills</CardTitle>
+          <CardTitle icon={Code2}>Technical Skills</CardTitle>
         </CardHeader>
         <CardContent>
           <TagChipInput

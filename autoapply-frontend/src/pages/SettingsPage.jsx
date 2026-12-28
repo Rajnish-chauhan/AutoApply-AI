@@ -1,5 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Zap, Plus, Eye, EyeOff, CheckCircle2, AlertCircle } from 'lucide-react';
+import {
+  Zap,
+  Plus,
+  Eye,
+  EyeOff,
+  CheckCircle2,
+  AlertCircle,
+  SlidersHorizontal,
+  Bot,
+  Search,
+  MapPin,
+  ShieldCheck,
+} from 'lucide-react';
 import { settingsApi } from '../api/client';
 import { TagChipInput } from '../components/common/TagChipInput';
 import { Button } from '../components/ui/Button';
@@ -291,11 +303,17 @@ export function SettingsPage({ refreshAll }) {
 
   return (
     <form onSubmit={handleSave} className="space-y-5 max-w-5xl">
-      <StickyPageHeader title="AI & Preferences" saveLabel="Save Changes" saving={saving} dirty={dirty} />
+      <StickyPageHeader
+        title="AI & Preferences"
+        icon={SlidersHorizontal}
+        saveLabel="Save Changes"
+        saving={saving}
+        dirty={dirty}
+      />
 
       <Card>
         <CardHeader>
-          <CardTitle>AI Provider</CardTitle>
+          <CardTitle icon={Bot}>AI Engine &amp; Model</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-2 gap-1 rounded-md border border-zinc-800 bg-zinc-950 p-1 max-w-md">
@@ -483,7 +501,7 @@ export function SettingsPage({ refreshAll }) {
 
       <Card>
         <CardHeader>
-          <CardTitle>Search Queries &amp; Exclusions</CardTitle>
+          <CardTitle icon={Search}>Job Search Filters</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <TagChipInput
@@ -503,7 +521,7 @@ export function SettingsPage({ refreshAll }) {
 
       <Card>
         <CardHeader>
-          <CardTitle>Geographic Scope</CardTitle>
+          <CardTitle icon={MapPin}>Target Locations</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <Select
@@ -582,7 +600,7 @@ export function SettingsPage({ refreshAll }) {
 
       <Card>
         <CardHeader>
-          <CardTitle>Safety &amp; Platforms</CardTitle>
+          <CardTitle icon={ShieldCheck}>Safety &amp; Job Portals</CardTitle>
         </CardHeader>
         <CardContent className="space-y-5">
           <div className="rounded-md border border-zinc-800 bg-zinc-950/60 p-3.5">

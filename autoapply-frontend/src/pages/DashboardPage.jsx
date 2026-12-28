@@ -11,7 +11,10 @@ import {
   Ban,
   TrendingUp,
   ArrowDownToLine,
-  MessageSquare,
+  LayoutGrid,
+  Terminal,
+  BarChart3,
+  Sparkles,
 } from 'lucide-react';
 import {
   PieChart,
@@ -216,7 +219,10 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Overview</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-50 inline-flex items-center gap-2.5">
+            <LayoutGrid className="w-5 h-5 text-zinc-400 shrink-0" />
+            <span>Dashboard</span>
+          </h1>
           <p className="text-xs text-zinc-400 mt-0.5 tabular-nums">
             Today: {metrics.evaluatedToday ?? 0} jobs evaluated · {metrics.matchesToday ?? 0} matched
           </p>
@@ -276,7 +282,7 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
         <div className="lg:col-span-6 space-y-4">
           <Card className="flex flex-col h-[284px]">
             <CardHeader className="pb-2.5 flex-row items-center justify-between space-y-0 gap-2">
-              <CardTitle>Activity Log</CardTitle>
+              <CardTitle icon={Terminal}>Activity Log</CardTitle>
               <div className="flex items-center gap-1.5">
                 <div className="relative w-36 sm:w-44">
                   <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-2.5" />
@@ -328,7 +334,7 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
 
           <Card className="flex flex-col h-[284px]">
             <CardHeader className="pb-2">
-              <CardTitle>Analytics</CardTitle>
+              <CardTitle icon={BarChart3}>Analytics</CardTitle>
             </CardHeader>
             <CardContent className="flex-1 min-h-0 grid grid-cols-2 gap-3 items-center">
               <div className="flex flex-col items-center justify-center h-full">
@@ -411,10 +417,7 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
         <div className="lg:col-span-6">
           <Card className="flex flex-col h-[584px]">
             <CardHeader className="pb-3 flex-row items-center justify-between space-y-0 border-b border-zinc-800/80 mb-3">
-              <div className="flex items-center gap-2">
-                <MessageSquare className="w-4 h-4 text-zinc-400" />
-                <CardTitle>AutoApply AI</CardTitle>
-              </div>
+              <CardTitle icon={Sparkles}>AutoApply AI</CardTitle>
               {chatMessages.length > 0 && (
                 <Button
                   variant="ghost"

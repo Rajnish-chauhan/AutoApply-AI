@@ -1,13 +1,13 @@
 import { NavLink } from 'react-router-dom';
 import {
   LayoutGrid,
-  ListChecks,
-  Mail,
-  Flag,
-  Contact,
+  ClipboardList,
+  Send,
+  ShieldAlert,
+  Users,
   SlidersHorizontal,
   UserCircle,
-  KeyRound,
+  Link2,
   Briefcase,
   ExternalLink,
   X,
@@ -19,21 +19,21 @@ export function Sidebar({ metrics, mobileOpen = false, onClose }) {
       label: 'Workspace',
       items: [
         { to: '/', label: 'Dashboard', icon: LayoutGrid },
-        { to: '/history', label: 'Applications', icon: ListChecks },
+        { to: '/history', label: 'Applications', icon: ClipboardList },
         {
           to: '/suggestions',
-          label: 'Outreach Queue',
-          icon: Mail,
+          label: 'Email Outreach',
+          icon: Send,
           badge: metrics.suggested,
         },
         {
           to: '/approvals',
           label: 'Review Queue',
-          icon: Flag,
+          icon: ShieldAlert,
           badge: metrics.approvalNeeded,
           badgeTone: 'warning',
         },
-        { to: '/contacts', label: 'Contacts', icon: Contact },
+        { to: '/contacts', label: 'Contacts', icon: Users },
       ],
     },
     {
@@ -41,7 +41,7 @@ export function Sidebar({ metrics, mobileOpen = false, onClose }) {
       items: [
         { to: '/settings', label: 'AI & Preferences', icon: SlidersHorizontal },
         { to: '/profile', label: 'Resume & Profile', icon: UserCircle },
-        { to: '/credentials', label: 'Accounts & SMTP', icon: KeyRound },
+        { to: '/credentials', label: 'Connected Accounts', icon: Link2 },
       ],
     },
   ];
