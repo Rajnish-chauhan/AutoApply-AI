@@ -1,5 +1,6 @@
 package com.jobpilot.web.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -16,7 +17,7 @@ public record ProfileRequest(
         String portfolioUrl,
         String resumePath,
         List<String> skills,
-        QaVaultDto qaVault
+        @Valid QaVaultDto qaVault
 ) {
     public record QaVaultDto(
             @Pattern(regexp = "^$|\\d+(\\.\\d+)?$", message = "Experience years must be numeric or decimal")
