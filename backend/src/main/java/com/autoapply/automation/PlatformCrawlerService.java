@@ -272,6 +272,11 @@ public class PlatformCrawlerService {
         Page targetPage = descPage;
         Page openedPopup = null;
         try {
+            if (!triggerButton.isEnabled()) {
+                botLogService.info(platform.toUpperCase(), "Apply button is disabled or already applied for '" + title + "' — skipping.");
+                jobApplicationService.saveOrUpdate(href, title, company, platform, "Skipped", "Apply control unavailable or closed", eval.score(), eval.reason(), null, screenshotPath);
+                return false;
+            }
             triggerButton.scrollIntoViewIfNeeded();
             try {
                 openedPopup = context.waitForPage(
@@ -279,9 +284,17 @@ public class PlatformCrawlerService {
                         triggerButton::click
                 );
                 targetPage = openedPopup;
-                PlaywrightBrowserManager.sleepSeconds(2);
+                browserManager.sleepPauseAware(2);
             } catch (Exception noPopupException) {
-                PlaywrightBrowserManager.sleepSeconds(2);
+                if ("LinkedIn".equalsIgnoreCase(platform)) {
+                    try {
+                        descPage.waitForSelector(
+                                "div.jobs-easy-apply-modal, div[data-test-modal-id='easy-apply-modal'], div[role='dialog']",
+                                new Page.WaitForSelectorOptions().setTimeout(4000));
+                    } catch (Exception ignored) {
+                    }
+                }
+                browserManager.sleepPauseAware(2);
             }
 
             String activeUrl = targetPage.url() != null ? targetPage.url() : href;
@@ -584,23 +597,23 @@ public class PlatformCrawlerService {
 
             String qEncoded = locationService.encodeQueryForUrl(query, "linkedin");
             String searchLoc = !loc.isBlank() ? locationService.getLocationSearchTerm(loc) : "India";
-            String url7Days = buildLinkedInSearchUrl(qEncoded, searchLoc, settings, pageNum, true);
-            String urlBroad = buildLinkedInSearchUrl(qEncoded, searchLoc, settings, pageNum, false);
+            String urlEasyApply = buildLinkedInSearchUrl(qEncoded, searchLoc, settings, pageNum, true, true);
+            String urlBroad = buildLinkedInSearchUrl(qEncoded, searchLoc, settings, pageNum, false, false);
 
-            botLogService.info("LINKEDIN", "Searching '" + query + "' (Page " + (pageNum + 1) + ")...");
-            if (!navigateAndHydrateLinkedInSearch(page, url7Days)) {
+            botLogService.info("LINKEDIN", "Searching Easy Apply jobs for '" + query + "' (Page " + (pageNum + 1) + ")...");
+            if (!navigateAndHydrateLinkedInSearch(page, urlEasyApply)) {
                 continue;
             }
 
             if (PlaywrightBrowserManager.isHumanGatePresent(page) || PlaywrightBrowserManager.isPlatformSignedOut(page, "LinkedIn")) {
                 botLogService.warn("LINKEDIN", "Human sign-in or checkpoint required on LinkedIn search — skipping LinkedIn and switching platform.");
-                botLogService.broadcastApplicationEvent("BLOCKED", "LinkedIn", query, "", 0, "Sign-in or verification required", url7Days);
+                botLogService.broadcastApplicationEvent("BLOCKED", "LinkedIn", query, "", 0, "Sign-in or verification required", urlEasyApply);
                 return new CrawlSliceResult(totalFound, unseenProcessed, true, false);
             }
 
             List<Locator> cards = locateLinkedInCards(page);
-            if (cards.isEmpty() && pageNum == 0) {
-                botLogService.info("LINKEDIN", "No recent matches with date filter — widening LinkedIn search...");
+            if (cards.isEmpty()) {
+                botLogService.info("LINKEDIN", "No Easy Apply cards returned on filtered search — widening LinkedIn search...");
                 if (navigateAndHydrateLinkedInSearch(page, urlBroad)) {
                     if (PlaywrightBrowserManager.isHumanGatePresent(page) || PlaywrightBrowserManager.isPlatformSignedOut(page, "LinkedIn")) {
                         botLogService.warn("LINKEDIN", "Human sign-in or checkpoint required on LinkedIn search — skipping LinkedIn and switching platform.");
@@ -651,9 +664,12 @@ public class PlatformCrawlerService {
                     continue;
                 }
 
-                botLogService.info("LINKEDIN", "DOM cards unavailable on search page (" + page.url() + ") — loading LinkedIn guest job URLs (offset " + (pageNum * 25) + ")...");
+                botLogService.info("LINKEDIN", "DOM cards unavailable on search page (" + page.url() + ") — loading Easy Apply guest job URLs (offset " + (pageNum * 25) + ")...");
                 List<JobScraperService.ScrapedJobResult> guestJobs = jobScraperService.fastScrapeJobs(
-                        query, searchLoc, 25, pageNum * 25);
+                        query, searchLoc, 25, pageNum * 25, true);
+                if (guestJobs.isEmpty()) {
+                    guestJobs = jobScraperService.fastScrapeJobs(query, searchLoc, 25, pageNum * 25, false);
+                }
                 totalFound += guestJobs.size();
                 for (JobScraperService.ScrapedJobResult item : guestJobs) {
                     checkPause();
@@ -722,12 +738,15 @@ public class PlatformCrawlerService {
     }
 
     private String buildLinkedInSearchUrl(
-            String qEncoded, String searchLoc, SearchSettings settings, int pageNum, boolean recentOnly) {
+            String qEncoded, String searchLoc, SearchSettings settings, int pageNum, boolean recentOnly, boolean easyApplyOnly) {
         StringBuilder url = new StringBuilder("https://www.linkedin.com/jobs/search/?keywords=")
                 .append(qEncoded)
                 .append("&location=").append(searchLoc.replace(" ", "%20"));
         if (recentOnly) {
             url.append("&f_TPR=r604800");
+        }
+        if (easyApplyOnly) {
+            url.append("&f_AL=true");
         }
         if ("Fresher".equalsIgnoreCase(settings.getExperienceLevel())) url.append("&f_E=1%2C2");
         else if ("Mid".equalsIgnoreCase(settings.getExperienceLevel())) url.append("&f_E=3");
@@ -827,7 +846,11 @@ public class PlatformCrawlerService {
         Page descPage = context.newPage();
         try {
             browserManager.gotoWithRetry(descPage, href, 2);
-            PlaywrightBrowserManager.sleepSeconds(3);
+            browserManager.sleepPauseAware(3);
+            checkPause();
+            if (!stateHolder.isBotRunning()) {
+                return false;
+            }
 
             if (PlaywrightBrowserManager.isHumanGatePresent(descPage)
                     || PlaywrightBrowserManager.isPlatformSignedOut(descPage, platform)) {
@@ -843,8 +866,29 @@ public class PlatformCrawlerService {
             } else {
                 Locator descEl = descPage.locator(descSelector);
                 String descText = descEl.count() > 0 ? descEl.first().innerText() : "";
-                extractFullPageContacts(descPage, company, title, platform, href);
-                appliedInteractively = processJobEvaluation(title, company, href, descText, platform, descPage, context);
+                if (descText.trim().length() < 80) {
+                    try {
+                        Locator mainEl = descPage.locator("main:visible, body");
+                        if (mainEl.count() > 0) {
+                            String fallbackText = mainEl.first().innerText();
+                            if (fallbackText != null && fallbackText.length() > descText.length()) {
+                                descText = fallbackText.substring(0, Math.min(fallbackText.length(), 3500));
+                            }
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+                String lowerDesc = descText.toLowerCase();
+                if (lowerDesc.contains("no longer accepting applications")) {
+                    botLogService.info(platform.toUpperCase(), "Listing closed ('no longer accepting applications'): " + title);
+                    jobApplicationService.saveOrUpdate(
+                            href, title, company, platform,
+                            "Skipped", "Job is no longer accepting applications",
+                            0, "No longer accepting applications", null, null);
+                } else {
+                    extractFullPageContacts(descPage, company, title, platform, href);
+                    appliedInteractively = processJobEvaluation(title, company, href, descText, platform, descPage, context);
+                }
             }
         } catch (Exception e) {
             botLogService.warn(platform.toUpperCase(), "Inspection error: " + e.getMessage());

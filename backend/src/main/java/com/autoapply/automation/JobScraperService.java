@@ -43,6 +43,11 @@ public class JobScraperService {
     }
 
     public List<ScrapedJobResult> fastScrapeJobs(String query, String location, int limit, int startOffset) {
+        return fastScrapeJobs(query, location, limit, startOffset, false);
+    }
+
+    public List<ScrapedJobResult> fastScrapeJobs(
+            String query, String location, int limit, int startOffset, boolean easyApplyOnly) {
         String effectiveQuery = (query == null || query.isBlank()) ? "Software Engineer" : query.trim();
         String effectiveLocation = (location == null || location.isBlank()) ? "India" : location.trim();
         int maxResults = Math.max(1, Math.min(limit, 25));
@@ -56,7 +61,8 @@ public class JobScraperService {
             String qEnc = URLEncoder.encode(effectiveQuery, StandardCharsets.UTF_8);
             String locEnc = URLEncoder.encode(effectiveLocation, StandardCharsets.UTF_8);
             String apiUrl = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords="
-                    + qEnc + "&location=" + locEnc + "&start=" + offset;
+                    + qEnc + "&location=" + locEnc + "&start=" + offset
+                    + (easyApplyOnly ? "&f_AL=true" : "");
 
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(apiUrl))

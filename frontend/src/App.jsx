@@ -42,12 +42,17 @@ function BotWorkspaceShell() {
           `Manual apply saved · ${evt.platform}${scoreSuffix}`,
           jobLabel,
         );
+      } else if (evt.outcome === 'COMPLETED') {
+        toast.info('Automation cycle completed', evt.reason || 'Finished scanning configured pages.');
+      } else if (evt.outcome === 'BOT_ERROR') {
+        toast.error('Automation stopped', evt.reason || 'Unexpected browser session error.');
       }
     },
     [toast],
   );
 
-  const { metrics, aiStatus, logs, refreshAll } = useBotStream(handleApplicationEvent);
+  const { metrics, aiStatus, logs, refreshAll, refreshRuntime, patchMetrics } =
+    useBotStream(handleApplicationEvent);
 
   return (
     <BrowserRouter>
@@ -65,7 +70,18 @@ function BotWorkspaceShell() {
           />
           <main className="flex-1 p-4 md:p-6 max-w-[1440px] w-full mx-auto">
             <Routes>
-              <Route path="/" element={<DashboardPage metrics={metrics} logs={logs} refreshAll={refreshAll} />} />
+              <Route
+                path="/"
+                element={
+                  <DashboardPage
+                    metrics={metrics}
+                    logs={logs}
+                    refreshAll={refreshAll}
+                    refreshRuntime={refreshRuntime}
+                    patchMetrics={patchMetrics}
+                  />
+                }
+              />
               <Route path="/history" element={<HistoryPage />} />
               <Route path="/suggestions" element={<SuggestionsPage refreshAll={refreshAll} />} />
               <Route path="/approvals" element={<ApprovalsPage refreshAll={refreshAll} />} />

@@ -127,4 +127,46 @@ class BotOrchestratorServiceTest {
         // Verify Indeed was NOT retried on Query 2 after hitting a human gate
         verify(crawlerService, never()).crawlPlatformQuerySlice(eq("Indeed"), any(), any(), eq("Backend Engineer"), anyInt(), anyInt());
     }
+
+    @Test
+    void doesNotStopAfterPageOneWhenListingsWereAlreadySeen() {
+        BrowserContext context = mock(BrowserContext.class);
+        Page linkedInPage = mock(Page.class);
+        Map<String, Page> platformPages = new LinkedHashMap<>();
+        platformPages.put("LinkedIn", linkedInPage);
+
+        SearchSettings settings = new SearchSettings();
+        settings.setQueries(List.of("Java Developer"));
+        settings.setMaxJobsPerQuery(10);
+
+        // Pass 0 (Page 1): 8 listings found, all 8 previously seen -> unseenProcessed = 0
+        when(crawlerService.crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 0, 4))
+                .thenReturn(new PlatformCrawlerService.CrawlSliceResult(8, 0, false, false));
+        when(crawlerService.crawlPlatformQuerySlice("Web Search", null, context, "Java Developer", 0, 4))
+                .thenReturn(new PlatformCrawlerService.CrawlSliceResult(0, 0, false, false));
+        // Pass 1 (Page 2): fresh unseen Easy Apply listings appear!
+        when(crawlerService.crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 1, 4))
+                .thenReturn(new PlatformCrawlerService.CrawlSliceResult(5, 2, false, false));
+        // Pass 2 (Page 3): 0 listings -> finishes cleanly
+        when(crawlerService.crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 2, 4))
+                .thenReturn(new PlatformCrawlerService.CrawlSliceResult(0, 0, false, false));
+
+        orchestrator.runRoundRobinCrawl(context, settings, platformPages);
+
+        verify(crawlerService).crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 0, 4);
+        verify(crawlerService).crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 1, 4);
+        verify(crawlerService).crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 2, 4);
+    }
+
+    @Test
+    void pauseAndResumeRestoresActiveStatusCleanly() {
+        stateHolder.setBotRunning(true);
+        stateHolder.setCurrentStatus("Scanning LinkedIn (Java Developer)");
+
+        assertTrue(orchestrator.togglePause());
+        assertEquals("Paused", stateHolder.getCurrentStatus());
+
+        assertFalse(orchestrator.togglePause());
+        assertEquals("Scanning LinkedIn (Java Developer)", stateHolder.getCurrentStatus());
+    }
 }

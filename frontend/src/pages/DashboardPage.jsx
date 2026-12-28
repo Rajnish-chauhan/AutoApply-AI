@@ -39,13 +39,13 @@ const STARTER_PROMPTS = [
   'Search Spring Boot Developer jobs in India',
 ];
 
-export function DashboardPage({ metrics, logs, refreshAll }) {
+export function DashboardPage({ metrics, logs, refreshAll, refreshRuntime, patchMetrics }) {
   const toast = useToast();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === 'dark';
   const [logSearch, setLogSearch] = useState('');
   const [autoScrollLogs, setAutoScrollLogs] = useState(true);
-  const [botBusy, setBotBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState(null);
   const [clearingLogs, setClearingLogs] = useState(false);
   const [clearingChat, setClearingChat] = useState(false);
   const [chatInput, setChatInput] = useState('');
@@ -82,40 +82,73 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
     }
   }, [chatMessages.length, chatLoading]);
 
-  const handleToggleBot = async () => {
-    if (metrics.botStopping) return;
-    setBotBusy(true);
+  const syncRuntime = refreshRuntime || refreshAll;
+
+  const handleStartBot = async () => {
+    if (metrics.botRunning || metrics.botStopping || pendingAction) return;
+    setPendingAction('start');
     try {
-      if (metrics.botRunning) {
-        await dashboardApi.stopBot();
-        toast.info('Stopping automation...');
+      const res = await dashboardApi.startBot();
+      if (res?.started === false) {
+        toast.info('Previous session still closing', 'Wait a moment and try starting again.');
       } else {
-        const res = await dashboardApi.startBot();
-        if (res?.started === false) {
-          toast.info('Previous session still closing', 'Wait a moment and try starting again.');
-        } else {
-          toast.success('Automation started');
-        }
+        patchMetrics?.({
+          botRunning: true,
+          botPaused: false,
+          botStopping: false,
+          currentStatus: res?.status || 'Initializing Browser',
+        });
+        toast.success('Automation started');
       }
-      await refreshAll();
+      await syncRuntime();
     } catch (err) {
-      toast.error('Bot control failed', err.response?.data?.detail || err.message);
+      toast.error('Start failed', err.response?.data?.detail || err.message);
     } finally {
-      setBotBusy(false);
+      setPendingAction(null);
+    }
+  };
+
+  const handleStopBot = async () => {
+    if (!metrics.botRunning || metrics.botStopping || pendingAction === 'stop') return;
+    setPendingAction('stop');
+    patchMetrics?.({
+      botRunning: false,
+      botPaused: false,
+      botStopping: true,
+      currentStatus: 'Stopping...',
+    });
+    try {
+      await dashboardApi.stopBot();
+      toast.info('Stopping automation...');
+      await syncRuntime();
+    } catch (err) {
+      toast.error('Stop failed', err.response?.data?.detail || err.message);
+    } finally {
+      setPendingAction(null);
     }
   };
 
   const handlePauseBot = async () => {
-    if (!metrics.botRunning || metrics.botStopping) return;
-    setBotBusy(true);
+    if (!metrics.botRunning || metrics.botStopping || pendingAction) return;
+    setPendingAction('pause');
+    const nextPaused = !metrics.botPaused;
+    patchMetrics?.({
+      botPaused: nextPaused,
+      currentStatus: nextPaused ? 'Paused' : 'Resuming...',
+    });
     try {
       const res = await dashboardApi.pauseBot();
+      patchMetrics?.({
+        botPaused: Boolean(res?.paused),
+        currentStatus: res?.status || (res?.paused ? 'Paused' : 'Running Automation'),
+      });
       toast.info(res?.paused ? 'Automation paused' : 'Automation resumed');
-      await refreshAll();
+      await syncRuntime();
     } catch (err) {
+      patchMetrics?.({ botPaused: metrics.botPaused });
       toast.error('Pause toggle failed', err.response?.data?.detail || err.message);
     } finally {
-      setBotBusy(false);
+      setPendingAction(null);
     }
   };
 
@@ -247,25 +280,67 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button
-            variant={metrics.botRunning ? 'destructive' : 'default'}
-            loading={botBusy || metrics.botStopping}
-            disabled={metrics.botStopping}
-            onClick={handleToggleBot}
-          >
-            {!metrics.botStopping && (metrics.botRunning ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />)}
-            {metrics.botStopping ? 'Stopping...' : metrics.botRunning ? 'Stop Automation' : 'Start Automation'}
-          </Button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex items-center gap-2 rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-200">
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 transition-colors duration-150 ${
+                metrics.botStopping
+                  ? 'bg-rose-500 animate-pulse'
+                  : metrics.botPaused
+                    ? 'bg-amber-500'
+                    : metrics.botRunning
+                      ? 'bg-emerald-500 animate-pulse'
+                      : 'bg-emerald-500'
+              }`}
+            />
+            <span className="max-w-[240px] truncate">
+              {metrics.botStopping
+                ? 'Stopping browser...'
+                : metrics.botPaused
+                  ? 'Paused'
+                  : metrics.botRunning
+                    ? metrics.currentStatus || 'Running Automation'
+                    : 'Ready'}
+            </span>
+          </div>
 
-          <Button
-            variant={metrics.botPaused ? 'secondary' : 'outline'}
-            disabled={!metrics.botRunning || metrics.botStopping || botBusy}
-            onClick={handlePauseBot}
-          >
-            {metrics.botPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-            {metrics.botPaused ? 'Resume' : 'Pause'}
-          </Button>
+          {metrics.botStopping ? (
+            <Button variant="destructive" loading disabled>
+              Stopping...
+            </Button>
+          ) : metrics.botRunning ? (
+            <>
+              <Button
+                variant={metrics.botPaused ? 'success' : 'outline'}
+                loading={pendingAction === 'pause'}
+                disabled={pendingAction === 'stop'}
+                onClick={handlePauseBot}
+              >
+                {pendingAction !== 'pause' &&
+                  (metrics.botPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />)}
+                {metrics.botPaused ? 'Resume' : 'Pause'}
+              </Button>
+
+              <Button
+                variant="destructive"
+                loading={pendingAction === 'stop'}
+                disabled={pendingAction === 'pause'}
+                onClick={handleStopBot}
+              >
+                {pendingAction !== 'stop' && <Square className="w-3.5 h-3.5" />}
+                Stop Automation
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="default"
+              loading={pendingAction === 'start'}
+              onClick={handleStartBot}
+            >
+              {pendingAction !== 'start' && <Play className="w-3.5 h-3.5" />}
+              Start Automation
+            </Button>
+          )}
         </div>
       </div>
 

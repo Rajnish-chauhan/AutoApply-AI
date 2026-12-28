@@ -30,6 +30,19 @@ export function useBotStream(onApplicationEvent) {
     onApplicationRef.current = onApplicationEvent;
   }, [onApplicationEvent]);
 
+  const refreshRuntime = useCallback(async () => {
+    try {
+      const [m, recentLogs] = await Promise.all([
+        dashboardApi.getMetrics(),
+        dashboardApi.getLogs(),
+      ]);
+      setMetrics(m);
+      setLogs(recentLogs);
+    } catch {
+      // Backend might still be starting up
+    }
+  }, []);
+
   const refreshAll = useCallback(async () => {
     try {
       const [m, ai, recentLogs] = await Promise.all([
@@ -43,6 +56,10 @@ export function useBotStream(onApplicationEvent) {
     } catch {
       // Backend might still be starting up
     }
+  }, []);
+
+  const patchMetrics = useCallback((patch) => {
+    setMetrics((prev) => ({ ...prev, ...patch }));
   }, []);
 
   useEffect(() => {
@@ -88,7 +105,7 @@ export function useBotStream(onApplicationEvent) {
       try {
         const parsed = JSON.parse(event.data);
         onApplicationRef.current?.(parsed);
-        void syncNow();
+        void refreshRuntime();
       } catch {
         // Ignore malformed SSE application frame
       }
@@ -99,7 +116,7 @@ export function useBotStream(onApplicationEvent) {
       clearInterval(timer);
       sse.close();
     };
-  }, []);
+  }, [refreshRuntime]);
 
-  return { metrics, aiStatus, logs, refreshAll };
+  return { metrics, aiStatus, logs, refreshAll, refreshRuntime, patchMetrics };
 }

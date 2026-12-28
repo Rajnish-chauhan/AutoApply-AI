@@ -262,7 +262,7 @@ public class PlaywrightBrowserManager {
             return url.contains("/login")
                     || url.contains("/checkpoint")
                     || url.contains("authwall")
-                    || hasAnyLocator(page, "#username, #session_key")
+                    || hasAnyLocator(page, "#username:visible, #session_key:visible")
                     || (!url.contains("/feed") && !url.contains("/jobs"));
         }
         return false;
@@ -310,6 +310,14 @@ public class PlaywrightBrowserManager {
                     return;
                 }
             }
+        }
+    }
+
+    public void sleepPauseAware(int seconds) {
+        if (stateHolder.isBotRunning()) {
+            sleepWhileRunning(seconds);
+        } else {
+            sleepSeconds(seconds);
         }
     }
 

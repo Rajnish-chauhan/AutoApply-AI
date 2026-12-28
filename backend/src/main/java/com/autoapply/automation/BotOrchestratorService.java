@@ -52,13 +52,21 @@ public class BotOrchestratorService {
     }
 
     public boolean startBot() {
-        if (stateHolder.isBotStopping() || !stateHolder.compareAndSetRunning(false, true)) {
+        Thread existingThread = stateHolder.getBotThread();
+        if (stateHolder.isBotStopping()
+                || (existingThread != null && existingThread.isAlive())
+                || !stateHolder.compareAndSetRunning(false, true)) {
             return false;
         }
         stateHolder.setBotPaused(false);
         stateHolder.setBotStopping(false);
+        stateHolder.setPausedFromStatus("Preparing Platforms");
         stateHolder.setCurrentStatus("Initializing Browser");
-        botLogService.broadcastStatus(Map.of("running", true, "paused", false, "stopping", false, "status", "Initializing Browser"));
+        botLogService.broadcastStatus(Map.of(
+                "running", true,
+                "paused", false,
+                "stopping", false,
+                "status", "Initializing Browser"));
 
         Thread.ofVirtual().name("autoapply-bot-main").start(this::runBotLoop);
         return true;
@@ -69,9 +77,22 @@ public class BotOrchestratorService {
             return false;
         }
         boolean next = !stateHolder.isBotPaused();
-        stateHolder.setBotPaused(next);
-        stateHolder.setCurrentStatus(next ? "Paused" : "Applying (Playwright Safe Loop)");
-        botLogService.info("BOT", next ? "Bot paused by user." : "Bot resumed by user.");
+        if (next) {
+            String activeStatus = stateHolder.getCurrentStatus();
+            if (activeStatus != null && !"Paused".equalsIgnoreCase(activeStatus)) {
+                stateHolder.setPausedFromStatus(activeStatus);
+            }
+            stateHolder.setBotPaused(true);
+            stateHolder.setCurrentStatus("Paused");
+        } else {
+            stateHolder.setBotPaused(false);
+            String resumedStatus = stateHolder.getPausedFromStatus();
+            if (resumedStatus == null || resumedStatus.isBlank() || "Idle".equalsIgnoreCase(resumedStatus)) {
+                resumedStatus = "Running Automation";
+            }
+            stateHolder.setCurrentStatus(resumedStatus);
+        }
+        botLogService.info("BOT", next ? "Automation paused by user." : "Automation resumed.");
         botLogService.broadcastStatus(Map.of(
                 "running", stateHolder.isBotRunning(),
                 "paused", next,
@@ -88,8 +109,12 @@ public class BotOrchestratorService {
         stateHolder.setBotRunning(false);
         stateHolder.setBotPaused(false);
         stateHolder.setCurrentStatus("Stopping...");
-        botLogService.info("BOT", "Stop command triggered.");
-        botLogService.broadcastStatus(Map.of("running", false, "paused", false, "stopping", true, "status", "Stopping..."));
+        botLogService.info("BOT", "Stop requested — closing automation session...");
+        botLogService.broadcastStatus(Map.of(
+                "running", false,
+                "paused", false,
+                "stopping", true,
+                "status", "Stopping..."));
         stateHolder.interruptBotThread();
     }
 
@@ -98,8 +123,9 @@ public class BotOrchestratorService {
         botLogService.info("BOT", "Starting AutoApply AI Autonomous Job Bot Loop...");
         jobApplicationService.warmUrlCache();
 
+        boolean stoppedByUser = false;
         try (Playwright playwright = Playwright.create();
-             BrowserContext context = browserManager.launchPersistentContext(playwright, true)) {
+             BrowserContext context = launchBrowserWithRetry(playwright)) {
 
             stateHolder.setActiveBrowserContext(context);
             SearchSettings settings = configurationService.getOrCreateSettings();
@@ -108,11 +134,21 @@ public class BotOrchestratorService {
             if (stateHolder.isBotRunning()) {
                 runRoundRobinCrawl(context, settings, platformPages);
                 drainApprovedJobsOnOwnerThread(context);
+                if (stateHolder.isBotRunning() && !stateHolder.isBotStopping()) {
+                    botLogService.broadcastApplicationEvent(
+                            "COMPLETED", "AutoApply AI", "Automation cycle completed",
+                            "", 0, "Finished scanning configured queries across enabled platforms.", "");
+                }
             }
         } catch (Exception e) {
-            if (stateHolder.isBotRunning()) {
-                botLogService.error("BOT", "Fatal error in browser loop: " + e.getMessage());
+            if (stateHolder.isBotRunning() && !stateHolder.isBotStopping()) {
+                String msg = e.getMessage() != null ? e.getMessage() : "Browser launch failed";
+                botLogService.error("BOT", "Automation stopped due to browser error: " + msg);
+                botLogService.broadcastApplicationEvent(
+                        "BOT_ERROR", "Browser", "Automation stopped", "",
+                        0, simplifyBrowserError(msg), "");
             } else {
+                stoppedByUser = true;
                 botLogService.info("BOT", "Browser session closed cleanly.");
             }
         } finally {
@@ -123,9 +159,33 @@ public class BotOrchestratorService {
             stateHolder.setBotPaused(false);
             stateHolder.setBotStopping(false);
             stateHolder.setCurrentStatus("Idle");
-            botLogService.info("BOT", "Job Bot Stopped.");
+            if (!stoppedByUser) {
+                botLogService.info("BOT", "Job Bot Stopped.");
+            }
             botLogService.broadcastStatus(Map.of("running", false, "paused", false, "stopping", false, "status", "Idle"));
         }
+    }
+
+    private BrowserContext launchBrowserWithRetry(Playwright playwright) {
+        try {
+            return browserManager.launchPersistentContext(playwright, true);
+        } catch (Exception firstError) {
+            if (!stateHolder.isBotRunning()) {
+                throw firstError;
+            }
+            botLogService.warn("BROWSER", "Browser profile lock busy — retrying launch in 2s...");
+            PlaywrightBrowserManager.sleepSeconds(2);
+            return browserManager.launchPersistentContext(playwright, true);
+        }
+    }
+
+    private String simplifyBrowserError(String raw) {
+        if (raw == null) return "Unexpected browser error.";
+        String lower = raw.toLowerCase();
+        if (lower.contains("processsingleton") || lower.contains("lock") || lower.contains("targetclosed")) {
+            return "Close any other Edge automation window holding the profile and click Start again.";
+        }
+        return raw.length() > 140 ? raw.substring(0, 140) : raw;
     }
 
     Map<String, Page> preparePlatformPages(BrowserContext context, List<String> targetPlatforms) {
@@ -248,10 +308,10 @@ public class BotOrchestratorService {
                     int updatedTotal = alreadyDone + result.unseenProcessed();
                     processedCounts.put(key, updatedTotal);
 
-                    if (result.listingsFound() == 0 || result.unseenProcessed() == 0 || updatedTotal >= maxJobs) {
+                    if (result.listingsFound() == 0 || updatedTotal >= maxJobs) {
                         exhaustedKeys.add(key);
                     }
-                    if (result.unseenProcessed() > 0) {
+                    if (result.listingsFound() > 0 || result.unseenProcessed() > 0) {
                         anyProgress = true;
                     }
                 }
