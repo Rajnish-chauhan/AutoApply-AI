@@ -12,8 +12,8 @@ Thumbs.db
 config.json
 
 # Java / Maven
-backend/target/
-backend/.mvn/timing.properties
+autoapply-backend/target/
+autoapply-backend/.mvn/timing.properties
 *.class
 *.jar
 *.war
@@ -21,9 +21,9 @@ backend/.mvn/timing.properties
 hs_err_pid*
 
 # Node / React / Vite
-frontend/node_modules/
-frontend/dist/
-frontend/.vite/
+autoapply-frontend/node_modules/
+autoapply-frontend/dist/
+autoapply-frontend/.vite/
 npm-debug.log*
 
 # Runtime Artifacts, Logs & Browser Profiles

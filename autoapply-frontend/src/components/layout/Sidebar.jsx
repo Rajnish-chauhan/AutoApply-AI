@@ -55,7 +55,7 @@ export function Sidebar({ metrics }) {
             <Sparkles className="w-4 h-4" />
           </div>
           <div>
-            <span className="text-lg font-bold tracking-tight text-slate-100">JobPilot-AI</span>
+            <span className="text-lg font-bold tracking-tight text-slate-100">AutoApplyJOB</span>
             <p className="text-[10px] uppercase tracking-widest text-indigo-400/90 font-semibold">
               Spring AI • Multi-DB
             </p>

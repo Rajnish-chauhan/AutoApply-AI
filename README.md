@@ -1,4 +1,4 @@
-# JobPilot-AI — Enterprise Autonomous Job Search & Outreach Platform
+# AutoApplyJOB — Autonomous Job Search & Outreach Platform
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Java: 25](https://img.shields.io/badge/Java-25_LTS-orange.svg)](#tech-stack)
@@ -6,7 +6,7 @@
 [![Spring AI: 2.1.1](https://img.shields.io/badge/Spring_AI-2.1.1-purple.svg)](#tech-stack)
 [![React: 19.3.1](https://img.shields.io/badge/React-19.3.1-61dafb.svg)](#tech-stack)
 
-An autonomous, full-stack job search, ATS autofill, AI evaluation, and recruiter outreach platform re-engineered on **Java 25 + Spring Boot 4.2.1 + Spring AI 2.1.1 + Polyglot Persistence (PostgreSQL, MySQL, MongoDB, Redis) + Playwright for Java + React 19.3**.
+An autonomous, full-stack job search, ATS autofill, AI evaluation, and recruiter outreach platform built on **Java 25 + Spring Boot 4.2.1 + Spring AI 2.1.1 + Polyglot Persistence (PostgreSQL, MySQL, MongoDB, Redis) + Playwright for Java + React 19.3**.
 
 ---
 
@@ -16,12 +16,12 @@ Each database and framework is chosen intentionally for its workload ("pick tech
 
 | Layer | Technology (Version) | Why It Was Selected |
 |---|---|---|
-| **Backend Runtime** | Java 25 LTS, Spring Boot `4.2.1` | Virtual Threads (`spring.threads.virtual.enabled=true`) power concurrent Indeed, Naukri, LinkedIn, and Web crawlers cleanly. |
+| **Backend Runtime** | Java 25 LTS, Spring Boot `4.2.1` | Virtual Threads (`spring.threads.virtual.enabled=true`) power non-blocking background orchestration and API execution. |
 | **AI Orchestration** | Spring AI `2.1.1` | Dynamic runtime switching across **Local Ollama** (`qwen2.5`), **OpenAI / Groq / Custom REST**, **Google Gemini**, **Anthropic Claude**, and **DeepSeek**, plus `PagePdfDocumentReader` for PDF resume ingestion. |
 | **Primary OLTP DB** | PostgreSQL 18 (Spring Data JPA `@Primary`) | ACID relational storage for `candidate_profiles`, `candidate_skills`, `qa_vault`, `search_settings`, `job_applications` (with unique URL index & Doubt Queue), and AES-256-GCM encrypted `platform_credentials`. |
 | **CRM & Analytics DB** | MySQL 8.4 (Secondary Spring Data JPA) | Dedicated secondary datasource for `recruiter_contacts` (SHA-256 deduplicated), `outreach_email_logs` (SMTP delivery tracking), and `daily_metric_snapshots`. |
 | **Document Store** | MongoDB 8.0 (Spring Data MongoDB) | Flexible schema store for parsed `resume_documents` (raw text, page chunks, tailored snapshots), `scraped_job_documents`, `ai_chat_messages`, and `bot_execution_logs`. |
-| **Cache & Streaming** | Redis 7.4 (`StringRedisTemplate` / `RedisTemplate`) | O(1) URL deduplication set, daily safety rate-limit counters (`TTL`), 6-hour AI evaluation score cache, and recent operation log ring buffer paired with WebSocket & SSE streaming. |
+| **Cache & Streaming** | Redis 7.4 (`StringRedisTemplate` / `RedisTemplate`) | O(1) URL deduplication set, daily safety rate-limit counters (`TTL`), 6-hour AI evaluation score cache, resume text cache, and live operation log ring buffer paired with WebSocket & SSE streaming. |
 | **Browser & Scraping** | Microsoft Playwright `1.66.1`, Jsoup `1.24.1` | Persistent Edge/Chromium context with anti-bot delays, multi-step Easy Apply autofill, portal status tracking, and rapid LinkedIn Guest API scraping. |
 | **PDF & Email** | OpenPDF `4.0.1`, Spring Mail, Apache Commons CSV `1.14.1` | AI-tailored PDF resume export, dynamic SMTP email outreach with resume attachments, and RFC-4180 CSV exports. |
 | **Frontend UI** | React `19.3.1`, Vite `8.4.6`, Tailwind CSS `4.3.5`, Recharts `3.11.3`, Lucide `1.96.0` | Dark glassmorphism web dashboard with live SSE operation logs, interactive Recharts pipeline analytics, RAG Assistant Chat, Doubt Queue approvals, and recruiter outreach CRM. |
@@ -42,7 +42,7 @@ graph TD
         Factory --> Cloud
     end
 
-    subgraph Automation["Java 25 Virtual Thread Automation"]
+    subgraph Automation["Playwright Automation Engine"]
         Bot["BotOrchestratorService"]
         Crawler["Playwright PlatformCrawler (Indeed / Naukri / LinkedIn)"]
         Autofill["3-Layer FormAutofiller (QA Vault -> Spring AI -> Doubt Queue)"]
@@ -68,16 +68,16 @@ graph TD
 ## Repository Structure
 
 ```text
-JobPilot-AI/
+AutoApplyJOB/
 ├── .github/workflows/ci.yml             # CI pipeline (Maven tests + ESLint + Vite build)
 ├── docker/                              # PostgreSQL & MySQL init scripts
 ├── docker-compose.yml                   # PostgreSQL 18, MySQL 8.4, MongoDB 8, Redis 7.4, Ollama
 ├── .env.example                         # Environment variable template
-├── backend/
+├── autoapply-backend/
 │   ├── mvnw / mvnw.cmd                  # Bundled Maven Wrapper (3.10.2)
 │   ├── pom.xml                          # Spring Boot 4.2.1 + Spring AI 2.1.1 + Java 25
 │   └── src/
-│       ├── main/java/com/jobpilot/
+│       ├── main/java/com/autoapply/
 │       │   ├── ai/                      # DynamicAiClientFactory, Evaluator, RAG Assistant, Form AI
 │       │   ├── automation/              # Playwright browser manager, crawlers, autofiller, tracker
 │       │   ├── config/                  # Dual JPA (PG/MySQL), Mongo, Redis, WebSocket, CORS/OpenAPI
@@ -89,7 +89,7 @@ JobPilot-AI/
 │       │   ├── service/                 # PDF Parser/Tailorer, Contact Extractor, SMTP, Analytics
 │       │   └── web/                     # REST Controllers, DTO records, ProblemDetail handler
 │       └── test/                        # Unit tests & H2 Dual-JPA + MockMvc integration tests
-└── frontend/
+└── autoapply-frontend/
     ├── package.json                     # React 19.3.1, Vite 8.4.6, Tailwind CSS 4.3.5, Recharts 3.11.3
     └── src/
         ├── api/client.js                # Axios REST client
@@ -114,7 +114,7 @@ docker compose --profile local-ai up -d
 ### 2. Run Backend (Java 25 + Spring Boot)
 
 ```bash
-cd backend
+cd autoapply-backend
 ./mvnw spring-boot:run
 ```
 
@@ -130,7 +130,7 @@ If using Playwright Chromium instead of an installed Edge browser:
 ### 3. Run Frontend (React 19 + Vite)
 
 ```bash
-cd frontend
+cd autoapply-frontend
 npm install
 npm run dev
 ```
@@ -143,12 +143,12 @@ Open `http://localhost:5173`.
 
 - **Backend Tests** (runs unit tests + full Spring Boot context with dual PostgreSQL/MySQL H2 compatibility + MockMvc validation):
   ```bash
-  cd backend
+  cd autoapply-backend
   ./mvnw test
   ```
 - **Frontend Lint & Production Build**:
   ```bash
-  cd frontend
+  cd autoapply-frontend
   npm run lint
   npm run build
   ```

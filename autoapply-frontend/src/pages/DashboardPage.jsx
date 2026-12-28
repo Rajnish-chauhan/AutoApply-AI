@@ -289,7 +289,7 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
                 }`}
               >
                 <p className="text-[11px] font-bold mb-1 uppercase tracking-wide text-slate-400">
-                  {m.role === 'user' ? 'You' : 'JobPilot AI'}
+                  {m.role === 'user' ? 'You' : 'AutoApply AI'}
                 </p>
                 <p className="leading-relaxed">{m.content}</p>
                 {m.executedCommands?.length > 0 && (
@@ -308,7 +308,7 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
               </div>
             ))}
             {chatLoading && (
-              <div className="text-xs italic text-slate-400 px-2">JobPilot AI is thinking...</div>
+              <div className="text-xs italic text-slate-400 px-2">AutoApply AI is thinking...</div>
             )}
             <div ref={chatEndRef} />
           </div>
