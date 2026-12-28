@@ -25,8 +25,8 @@ public class AiFormAnswerService {
 
     public Optional<String> answerFormQuestion(String questionText, String jobTitle, String company) {
         CandidateProfile cand = configurationService.getOrCreateProfile();
-        CandidateQaVault qa = cand.getQaVault();
-        String skills = String.join(", ", cand.getSkills());
+        CandidateQaVault qa = cand.getQaVault() != null ? cand.getQaVault() : new CandidateQaVault();
+        String skills = cand.getSkills() != null ? String.join(", ", cand.getSkills()) : "";
 
         String systemInstructions = "Respond ONLY with the concise answer for the application form field, or exact word UNSURE if unknown.";
 

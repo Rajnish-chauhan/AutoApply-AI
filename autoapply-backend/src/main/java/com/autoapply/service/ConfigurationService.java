@@ -188,7 +188,8 @@ public class ConfigurationService {
 
         if ("update_qa_vault".equals(type) && valueObj != null) {
             CandidateProfile profile = getOrCreateProfile();
-            CandidateQaVault qa = profile.getQaVault();
+            CandidateQaVault qa = profile.getQaVault() != null ? profile.getQaVault() : new CandidateQaVault();
+            profile.setQaVault(qa);
             String val = String.valueOf(valueObj).trim();
             switch (key) {
                 case "expected_ctc", "expectedCtc" -> qa.setExpectedCtc(val);

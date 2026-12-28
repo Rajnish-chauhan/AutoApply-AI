@@ -60,7 +60,13 @@ public class TailoredResumePdfService {
         try {
             Files.createDirectories(resumesOutputDir);
             String cleanCompany = safeCompanyArg.replaceAll("[^a-zA-Z0-9_ ]", "").trim().replace(" ", "_");
+            if (cleanCompany.isBlank()) {
+                cleanCompany = "Company";
+            }
             String cleanTitle = safeTitleArg.replaceAll("[^a-zA-Z0-9_ ]", "").trim().replace(" ", "_");
+            if (cleanTitle.isBlank()) {
+                cleanTitle = "Role";
+            }
             String fileName = "Resume_" + cleanCompany + "_" + cleanTitle + "_" + LocalDateTime.now().format(FILE_TS) + ".pdf";
             Path pdfPath = resumesOutputDir.resolve(fileName);
 
@@ -75,21 +81,32 @@ public class TailoredResumePdfService {
                 Font bodyFont = FontFactory.getFont(FontFactory.HELVETICA, 10, new Color(30, 41, 59));
                 Font bulletFont = FontFactory.getFont(FontFactory.HELVETICA, 10, new Color(51, 65, 85));
 
-                Paragraph namePara = new Paragraph(cand.getFullName(), nameFont);
+                String headerName = (cand.getFullName() != null && !cand.getFullName().isBlank())
+                        ? cand.getFullName().trim()
+                        : "Candidate Resume";
+                Paragraph namePara = new Paragraph(headerName, nameFont);
                 namePara.setSpacingAfter(4f);
                 document.add(namePara);
 
-                StringBuilder contact = new StringBuilder();
-                contact.append("Email: ").append(cand.getEmail()).append("  |  Phone: ").append(cand.getPhone());
+                java.util.List<String> contactParts = new java.util.ArrayList<>();
+                if (cand.getEmail() != null && !cand.getEmail().isBlank()) {
+                    contactParts.add("Email: " + cand.getEmail().trim());
+                }
+                if (cand.getPhone() != null && !cand.getPhone().isBlank()) {
+                    String cc = cand.getCountryCode() != null ? cand.getCountryCode().trim() : "";
+                    contactParts.add("Phone: " + (cc.isBlank() ? "" : cc + " ") + cand.getPhone().trim());
+                }
                 if (cand.getLinkedinUrl() != null && !cand.getLinkedinUrl().isBlank()) {
-                    contact.append("  |  LinkedIn: ").append(cand.getLinkedinUrl());
+                    contactParts.add("LinkedIn: " + cand.getLinkedinUrl().trim());
                 }
                 if (cand.getGithubUrl() != null && !cand.getGithubUrl().isBlank()) {
-                    contact.append("  |  GitHub: ").append(cand.getGithubUrl());
+                    contactParts.add("GitHub: " + cand.getGithubUrl().trim());
                 }
-                Paragraph contactPara = new Paragraph(contact.toString(), contactFont);
-                contactPara.setSpacingAfter(8f);
-                document.add(contactPara);
+                if (!contactParts.isEmpty()) {
+                    Paragraph contactPara = new Paragraph(String.join("  |  ", contactParts), contactFont);
+                    contactPara.setSpacingAfter(8f);
+                    document.add(contactPara);
+                }
 
                 LineSeparator divider = new LineSeparator(1.5f, 100f, new Color(37, 99, 235), Element.ALIGN_CENTER, -2);
                 document.add(new Chunk(divider));

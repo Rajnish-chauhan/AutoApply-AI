@@ -33,7 +33,8 @@ import java.util.stream.Collectors;
 @Service
 public class AiRagAssistantService {
 
-    private static final Pattern COMMAND_PATTERN = Pattern.compile("\\[COMMAND:\\s*(.*?)\\]", Pattern.DOTALL);
+    private static final Pattern COMMAND_PATTERN =
+            Pattern.compile("\\[COMMAND:\\s*(.*?)\\]", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final List<String> MARKET_KEYWORDS = List.of(
             "search", "find", "job", "opening", "salary", "market", "latest", "company", "recruit");
 

@@ -38,6 +38,7 @@ public class AiOutreachGeneratorService {
         CandidateProfile cand = configurationService.getOrCreateProfile();
         String resumeText = resumeParserService.extractResumeText();
         String resumeSnippet = resumeText.substring(0, Math.min(resumeText.length(), 2000));
+        String skills = cand.getSkills() != null ? String.join(", ", cand.getSkills()) : "";
 
         String prompt = """
                 Write a 3-paragraph direct cold outreach message/email to the hiring recruiter.
@@ -60,7 +61,7 @@ public class AiOutreachGeneratorService {
                 role, company,
                 cand.getFullName(), cand.getEmail(), cand.getPhone(),
                 cand.getLinkedinUrl(), cand.getGithubUrl(),
-                String.join(", ", cand.getSkills()),
+                String.join(", ", skills),
                 resumeSnippet);
 
         return aiClientFactory.callWithRetry(prompt);
@@ -70,6 +71,8 @@ public class AiOutreachGeneratorService {
         CandidateProfile cand = configurationService.getOrCreateProfile();
         String resumeText = resumeParserService.extractResumeText();
         String resumeSnippet = resumeText.substring(0, Math.min(resumeText.length(), 2000));
+        String skills = cand.getSkills() != null ? String.join(", ", cand.getSkills()) : "";
+        String expYears = cand.getQaVault() != null ? cand.getQaVault().getExperienceYears() : "1";
 
         String prompt = """
                 Write a professional, highly engaging cold outreach email (cover letter) applying for the role.
@@ -89,8 +92,8 @@ public class AiOutreachGeneratorService {
                 """.formatted(
                 role, company,
                 cand.getFullName(), cand.getEmail(), cand.getPhone(),
-                String.join(", ", cand.getSkills()),
-                cand.getQaVault().getExperienceYears(),
+                skills,
+                expYears,
                 resumeSnippet);
 
         return aiClientFactory.callWithRetry(prompt);
@@ -101,7 +104,7 @@ public class AiOutreachGeneratorService {
             String companyName,
             String jobDescription) {
         CandidateProfile cand = configurationService.getOrCreateProfile();
-        String candSkills = String.join(", ", cand.getSkills());
+        String candSkills = cand.getSkills() != null ? String.join(", ", cand.getSkills()) : "";
         String baseResume = resumeParserService.extractResumeText();
         String baseSnippet = baseResume.substring(0, Math.min(baseResume.length(), 2000));
         String jdSnippet = jobDescription == null ? "" : jobDescription.substring(0, Math.min(jobDescription.length(), 2000));

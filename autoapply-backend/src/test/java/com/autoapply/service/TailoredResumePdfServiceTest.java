@@ -69,4 +69,30 @@ class TailoredResumePdfServiceTest {
         assertTrue(extracted.contains("rajnish@example.com"), "Expected email in PDF text: " + extracted);
         assertTrue(extracted.contains("PostgreSQL"), "Expected skill in PDF text: " + extracted);
     }
+
+    @Test
+    void handlesBlankProfileFieldsAndSymbolOnlyCompanyNamesCleanly() {
+        CandidateProfile profile = new CandidateProfile();
+        profile.setId(2L);
+        profile.setFullName("");
+        profile.setEmail("");
+        profile.setPhone("");
+
+        when(configurationService.getOrCreateProfile()).thenReturn(profile);
+        when(outreachGeneratorService.generateTailoredResumeContent(anyString(), anyString(), anyString()))
+                .thenReturn(new AiOutreachGeneratorService.TailoredResumeContent(
+                        "Focused backend summary.",
+                        List.of("Java", "Spring Boot"),
+                        List.of("Delivered reliable REST services.")
+                ));
+
+        TailoredResumePdfService service = new TailoredResumePdfService(
+                outreachGeneratorService, configurationService, resumeDocumentRepository, botLogService, tempDir.toString());
+
+        TailoredResumePdfService.GeneratedPdfResult result =
+                service.generateTailoredResumePdf("---", "###", "");
+
+        assertTrue(result.fileName().startsWith("Resume_Company_Role_"), "Expected safe fallback filename: " + result.fileName());
+        assertTrue(Files.exists(Path.of(result.filePath())));
+    }
 }

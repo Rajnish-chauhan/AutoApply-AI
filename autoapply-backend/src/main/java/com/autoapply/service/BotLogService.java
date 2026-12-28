@@ -140,6 +140,10 @@ public class BotLogService {
             } catch (Exception ignored) {
             }
         }
+        try {
+            botLogRepository.deleteAll();
+        } catch (Exception ignored) {
+        }
     }
 
     public SseEmitter registerEmitter() {

@@ -61,6 +61,9 @@ public class BotOrchestratorService {
     }
 
     public boolean togglePause() {
+        if (!stateHolder.isBotRunning()) {
+            return false;
+        }
         boolean next = !stateHolder.isBotPaused();
         stateHolder.setBotPaused(next);
         stateHolder.setCurrentStatus(next ? "Paused" : "Applying (Concurrently)");
@@ -77,7 +80,7 @@ public class BotOrchestratorService {
         stateHolder.setBotPaused(false);
         stateHolder.setCurrentStatus("Stopping...");
         botLogService.info("BOT", "Stop command triggered.");
-        botLogService.broadcastStatus(Map.of("running", false, "paused", false, "status", "Idle"));
+        botLogService.broadcastStatus(Map.of("running", false, "paused", false, "status", "Stopping..."));
     }
 
     private void runBotLoop() {

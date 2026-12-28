@@ -15,6 +15,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -179,6 +180,7 @@ class AutoApplyContextAndApiIntegrationTest {
         mockMvc.perform(post("/api/dashboard/logs/clear"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.cleared").value(true));
+        verify(botLogDocumentRepository).deleteAll();
 
         mockMvc.perform(delete("/api/ai/chat/history").param("sessionId", "test-session"))
                 .andExpect(status().isOk())

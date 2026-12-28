@@ -49,8 +49,8 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
   const [chatMessages, setChatMessages] = useState([]);
   const [chatLoading, setChatLoading] = useState(false);
 
-  const logEndRef = useRef(null);
-  const chatEndRef = useRef(null);
+  const logContainerRef = useRef(null);
+  const chatContainerRef = useRef(null);
 
   useEffect(() => {
     let active = true;
@@ -68,13 +68,15 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
   }, []);
 
   useEffect(() => {
-    if (autoScrollLogs) {
-      logEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (autoScrollLogs && logContainerRef.current) {
+      logContainerRef.current.scrollTop = logContainerRef.current.scrollHeight;
     }
   }, [logs.length, autoScrollLogs]);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (chatContainerRef.current) {
+      chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
+    }
   }, [chatMessages.length, chatLoading]);
 
   const handleToggleBot = async () => {
@@ -194,10 +196,10 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
     if (lower.includes('error') || lower.includes('failed') || lower.includes('exception')) {
       return 'text-red-400';
     }
-    if (lower.includes('warn') || lower.includes('paused') || lower.includes('doubt')) {
+    if (lower.includes('safety limit') || lower.includes('warn') || lower.includes('paused') || lower.includes('doubt')) {
       return 'text-amber-300';
     }
-    if (lower.includes('applied') || lower.includes('success') || lower.includes('completed')) {
+    if ((lower.includes('applied') && !lower.includes('already applied') && !lower.includes('skipped')) || lower.includes('successfully') || lower.includes('completed')) {
       return 'text-emerald-400';
     }
     return 'text-zinc-300';
@@ -305,7 +307,10 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
             </CardHeader>
 
             <CardContent className="flex-1 min-h-0 flex flex-col">
-              <div className="flex-1 rounded-md border border-zinc-800 bg-zinc-950 p-3 overflow-y-auto font-mono text-xs space-y-1">
+              <div
+                ref={logContainerRef}
+                className="flex-1 rounded-md border border-zinc-800 bg-zinc-950 p-3 overflow-y-auto font-mono text-xs space-y-1"
+              >
                 {filteredLogs.length === 0 ? (
                   <p className="text-zinc-500 py-4 text-center">
                     No activity recorded yet. Start automation or update settings to stream events.
@@ -317,7 +322,6 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
                     </div>
                   ))
                 )}
-                <div ref={logEndRef} />
               </div>
             </CardContent>
           </Card>
@@ -429,7 +433,10 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
             </CardHeader>
 
             <CardContent className="flex-1 min-h-0 flex flex-col">
-              <div className="flex-1 rounded-md border border-zinc-800 bg-zinc-950 p-3.5 overflow-y-auto space-y-3 mb-3">
+              <div
+                ref={chatContainerRef}
+                className="flex-1 rounded-md border border-zinc-800 bg-zinc-950 p-3.5 overflow-y-auto space-y-3 mb-3"
+              >
                 {chatMessages.length === 0 && (
                   <div className="space-y-3 py-2">
                     <p className="text-xs text-zinc-400 leading-relaxed">
@@ -482,7 +489,6 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
                     Thinking...
                   </div>
                 )}
-                <div ref={chatEndRef} />
               </div>
 
               <form onSubmit={handleSendChat} className="flex gap-2">
