@@ -27,6 +27,8 @@ public class PlatformCredential {
 
     private Integer port;
 
+    private Boolean verified = false;
+
     private Instant updatedAt = Instant.now();
 
     @PrePersist
@@ -81,6 +83,14 @@ public class PlatformCredential {
 
     public void setPort(Integer port) {
         this.port = port;
+    }
+
+    public boolean isVerified() {
+        return Boolean.TRUE.equals(verified);
+    }
+
+    public void setVerified(Boolean verified) {
+        this.verified = Boolean.TRUE.equals(verified);
     }
 
     public Instant getUpdatedAt() {

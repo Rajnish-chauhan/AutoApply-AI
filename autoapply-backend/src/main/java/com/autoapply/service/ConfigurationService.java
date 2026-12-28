@@ -130,19 +130,42 @@ public class ConfigurationService {
                     c.setCredentialKey(key);
                     return c;
                 });
+
+        boolean changed = false;
         if (username != null) {
-            cred.setUsername(username.trim());
+            String nextUser = username.trim();
+            if (!nextUser.equals(cred.getUsername() != null ? cred.getUsername() : "")) {
+                changed = true;
+            }
+            cred.setUsername(nextUser);
         }
         if (rawSecret != null && !rawSecret.isBlank()) {
+            changed = true;
             cred.setEncryptedSecret(cryptoService.encrypt(rawSecret.trim()));
         }
         if (host != null) {
-            cred.setHost(host.trim());
+            String nextHost = host.trim();
+            if (!nextHost.equals(cred.getHost() != null ? cred.getHost() : "")) {
+                changed = true;
+            }
+            cred.setHost(nextHost);
         }
-        if (port != null) {
+        if (port != null && !port.equals(cred.getPort())) {
+            changed = true;
             cred.setPort(port);
         }
+        if (changed) {
+            cred.setVerified(false);
+        }
         credentialRepository.save(cred);
+    }
+
+    @Transactional
+    public void setCredentialVerified(String key, boolean verified) {
+        credentialRepository.findByCredentialKey(key).ifPresent(cred -> {
+            cred.setVerified(verified);
+            credentialRepository.save(cred);
+        });
     }
 
     public DecryptedCredential getCredential(String key) {
@@ -152,8 +175,9 @@ public class ConfigurationService {
                         c.getUsername() != null ? c.getUsername() : "",
                         cryptoService.decrypt(c.getEncryptedSecret()),
                         c.getHost() != null ? c.getHost() : "",
-                        c.getPort()))
-                .orElse(new DecryptedCredential(key, "", "", "", null));
+                        c.getPort(),
+                        c.isVerified()))
+                .orElse(new DecryptedCredential(key, "", "", "", null, false));
     }
 
     @Transactional
@@ -209,6 +233,12 @@ public class ConfigurationService {
         return null;
     }
 
-    public record DecryptedCredential(String key, String username, String secret, String host, Integer port) {
+    public record DecryptedCredential(
+            String key,
+            String username,
+            String secret,
+            String host,
+            Integer port,
+            boolean verified) {
     }
 }
