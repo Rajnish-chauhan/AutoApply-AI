@@ -161,6 +161,29 @@ class BotOrchestratorServiceTest {
     }
 
     @Test
+    void staysOnSamePageUntilAllUnseenCardsAreProcessedBeforeAdvancingPage() {
+        BrowserContext context = mock(BrowserContext.class);
+        Page linkedInPage = mock(Page.class);
+        Map<String, Page> platformPages = new LinkedHashMap<>();
+        platformPages.put("LinkedIn", linkedInPage);
+
+        SearchSettings settings = new SearchSettings();
+        settings.setQueries(List.of("Java Developer"));
+        settings.setMaxJobsPerQuery(4);
+
+        when(crawlerService.crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 0, 2))
+                .thenReturn(new PlatformCrawlerService.CrawlSliceResult(50, 2, false, false, false))
+                .thenReturn(new PlatformCrawlerService.CrawlSliceResult(50, 2, false, false, true));
+        when(crawlerService.crawlPlatformQuerySlice("Web Search", null, context, "Java Developer", 0, 2))
+                .thenReturn(new PlatformCrawlerService.CrawlSliceResult(0, 0, false, false, true));
+
+        orchestrator.runRoundRobinCrawl(context, settings, platformPages);
+
+        verify(crawlerService, times(2)).crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 0, 2);
+        verify(crawlerService, never()).crawlPlatformQuerySlice(eq("LinkedIn"), any(), any(), any(), eq(1), anyInt());
+    }
+
+    @Test
     void pauseAndResumeRestoresActiveStatusCleanly() {
         stateHolder.setBotRunning(true);
         stateHolder.setCurrentStatus("Scanning LinkedIn (Java Developer)");

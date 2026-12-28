@@ -111,9 +111,9 @@ class JobApplicationServiceTest {
         String csv = service.exportHistoryAsCsv();
         String[] lines = csv.trim().split("\\r?\\n");
         assertEquals(2, lines.length, "Header + 1 single-line data row");
-        assertTrue(lines[0].contains("Company,Role,Platform,Status,Match Score,Details,Date,Job URL"));
+        assertTrue(lines[0].contains("Company,Role,Platform,Status,Detail,Date,URL"));
         assertTrue(lines[1].contains("Papigen"));
-        assertTrue(lines[1].contains("75%"));
+        assertTrue(lines[1].contains("Account sign-in required."));
         assertFalse(lines[1].contains("Approvals when ready"), "Boilerplate notice should be stripped");
     }
 }

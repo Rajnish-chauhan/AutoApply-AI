@@ -410,17 +410,15 @@ public class JobApplicationService {
                 java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
                         .withZone(java.time.ZoneId.systemDefault());
         try (CSVPrinter printer = new CSVPrinter(sw, CSVFormat.Builder.create()
-                .setHeader("Company", "Role", "Platform", "Status", "Match Score", "Details", "Date", "Job URL")
+                .setHeader("Company", "Role", "Platform", "Status", "Detail", "Date", "URL")
                 .get())) {
             for (JobApplication app : apps) {
-                String scoreCell = app.getMatchScore() != null ? app.getMatchScore() + "%" : "-";
                 String dateCell = app.getCreatedAt() != null ? dateFmt.format(app.getCreatedAt()) : "-";
                 printer.printRecord(
                         cleanCsvText(app.getCompany(), "Unknown Company"),
                         cleanCsvText(app.getTitle(), "Unknown Role"),
                         cleanCsvText(app.getPlatform(), "Web Search"),
                         cleanCsvText(app.getStatus(), "-"),
-                        scoreCell,
                         cleanCsvDetails(app.getDetail(), app.getAiReason()),
                         dateCell,
                         cleanCsvText(app.getUrl(), "")

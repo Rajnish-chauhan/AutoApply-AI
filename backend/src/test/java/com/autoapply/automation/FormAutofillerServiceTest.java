@@ -185,6 +185,7 @@ class FormAutofillerServiceTest {
 
         CandidateProfile fresher = new CandidateProfile();
         fresher.getQaVault().setExperienceYears("0");
+        fresher.getQaVault().setExpectedCtc("4.5");
 
         assertEquals(Optional.of("0"), serviceWithResume.matchVault("Years of experience", fresher));
         assertEquals(Optional.of("Yes"), serviceWithResume.matchVault("Are you a fresher?", fresher));
@@ -195,5 +196,68 @@ class FormAutofillerServiceTest {
         assertTrue(FormAutofillerService.matchesOption("0", "0"));
         assertFalse(FormAutofillerService.matchesOption("10+ years", "0"));
         assertFalse(FormAutofillerService.matchesOption("20+ years", "0"));
+        assertTrue(FormAutofillerService.matchesOption("Immediate Joiner", "Immediate"));
+        assertEquals(Optional.of("0"), serviceWithResume.matchVault("Current fixed salary", fresher));
+        assertEquals(Optional.of("4.5"), serviceWithResume.matchVault("Expected gross fixed", fresher));
+    }
+
+    @Test
+    void selectsLinkedInSduiDivRoleRadioWhenLegendElementIsAbsent() {
+        CandidateProfile profile = new CandidateProfile();
+        profile.getQaVault().setNoticePeriod("Immediate");
+        when(configurationService.getOrCreateProfile()).thenReturn(profile);
+
+        Page page = mock(Page.class);
+        lenient().when(page.isClosed()).thenReturn(false);
+        lenient().when(page.url()).thenReturn("https://www.linkedin.com/jobs/view/4482852792/apply/");
+        lenient().when(page.innerText("body")).thenReturn("Apply to Beghou");
+
+        Locator zeroLoc = mock(Locator.class);
+        lenient().when(zeroLoc.count()).thenReturn(0);
+        lenient().when(zeroLoc.all()).thenReturn(java.util.List.of());
+        lenient().when(page.locator(anyString())).thenReturn(zeroLoc);
+
+        Locator nativeDialog = mock(Locator.class);
+        when(page.locator(argThat((String s) -> s != null && s.contains("dialog:visible")))).thenReturn(nativeDialog);
+        lenient().when(nativeDialog.count()).thenReturn(1);
+        lenient().when(nativeDialog.all()).thenReturn(java.util.List.of(nativeDialog));
+        lenient().when(nativeDialog.locator(anyString())).thenReturn(zeroLoc);
+
+        Locator submitBtn = mock(Locator.class);
+        Locator submitFirst = mock(Locator.class);
+        when(nativeDialog.locator(argThat((String s) -> s != null && s.startsWith("button[aria-label='Submit application']"))))
+                .thenReturn(submitBtn);
+        when(submitBtn.count()).thenReturn(1, 1, 0, 0);
+        when(submitBtn.first()).thenReturn(submitFirst);
+
+        // LinkedIn 2026 SDUI fieldset: NO <legend>, options are <div role="radio" aria-label="Notice Period">
+        Locator radioGroup = mock(Locator.class);
+        Locator groups = mock(Locator.class);
+        when(nativeDialog.locator(argThat((String s) -> s != null && s.startsWith("fieldset:visible")))).thenReturn(groups);
+        when(groups.all()).thenReturn(java.util.List.of(radioGroup));
+        lenient().when(radioGroup.locator(anyString())).thenReturn(zeroLoc);
+
+        Locator roleRadios = mock(Locator.class);
+        Locator optLess30 = mock(Locator.class);
+        Locator optImmediate = mock(Locator.class);
+        when(radioGroup.locator("[role='radio'], [role='checkbox']")).thenReturn(roleRadios);
+        when(roleRadios.count()).thenReturn(2);
+        when(roleRadios.all()).thenReturn(java.util.List.of(optLess30, optImmediate));
+
+        lenient().when(optLess30.getAttribute("role")).thenReturn("radio");
+        lenient().when(optLess30.getAttribute("aria-label")).thenReturn("Notice Period");
+        lenient().when(optLess30.innerText()).thenReturn("Less than 30 days");
+
+        lenient().when(optImmediate.getAttribute("role")).thenReturn("radio");
+        lenient().when(optImmediate.getAttribute("aria-label")).thenReturn("Notice Period");
+        lenient().when(optImmediate.innerText()).thenReturn("Immediate Joiner");
+
+        FormAutofillerService.AutofillOutcome outcome = formAutofillerService.autoFillFormWithOutcome(
+                page, "Full Stack Developer", "Beghou", "https://www.linkedin.com/jobs/view/4482852792", "LinkedIn");
+
+        assertTrue(outcome.submitted(), () -> "Expected submitted=true but got: " + outcome);
+        verify(optImmediate, atLeastOnce()).click(any());
+        verify(optLess30, never()).click(any());
+        verify(submitFirst).click();
     }
 }

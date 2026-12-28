@@ -48,17 +48,17 @@ public class AiFormAnswerService {
         String expYears = qa.getExperienceYears() != null ? qa.getExperienceYears().trim() : "0";
         boolean isFresher = expYears.isBlank() || "0".equals(expYears) || "0.0".equals(expYears);
 
-        String resumeSnippet = resumeParserService != null ? resumeParserService.getResumeSummarySnippet(1800) : "";
+        String resumeSnippet = resumeParserService != null ? resumeParserService.getResumeSummarySnippet(4200) : "";
         String resumeLoc = resumeParserService != null ? resumeParserService.extractCandidateLocationFromResume() : "";
         String preferredLocs = settings != null && settings.getPreferredLocations() != null
                 ? String.join(" | ", settings.getPreferredLocations())
                 : "";
-        String contextSnippet = jobContext == null ? "" : jobContext.substring(0, Math.min(jobContext.length(), 700));
+        String contextSnippet = jobContext == null ? "" : jobContext.substring(0, Math.min(jobContext.length(), 1200));
 
-        String systemInstructions = "Respond ONLY with the concise exact answer for the job application form field, or exact word UNSURE if truly impossible to infer.";
+        String systemInstructions = "Respond ONLY with the concise exact answer for the job application form field, or exact word UNSURE only if impossible to determine.";
 
         String prompt = """
-                Answer this job application form question using the candidate's real profile and resume.
+                Answer this job application form question using the candidate's full resume, profile, preferences, and job context.
 
                 Candidate Profile:
                 - Name: %s
@@ -76,23 +76,24 @@ public class AiFormAnswerService {
                 - Configured Preferred Locations: %s
                 - Links: LinkedIn=%s, GitHub=%s, Portfolio=%s
 
-                Candidate Resume Excerpt:
+                Candidate Full Resume:
                 %s
 
                 Job & Page Context:
                 - Role: %s at %s
-                - Page/Description Snippet: %s
+                - Requirements / Page Context: %s
 
                 Form Question: "%s"
 
                 Rules:
-                1. Fresher / Experience: Candidate has %s years full-time experience (isFresher=%s). If fresher/0, answer "0" for years of full-time experience, "Yes" for fresher/entry-level questions, and rely truthfully on internships/projects from the resume — NEVER fabricate extra corporate years.
-                2. Location Priority: Always use Candidate's Resume Location (%s) as 1st preference for current/home/preferred city questions. Only if the question specifically asks which listed company/job location to work in (or relocate to) and Resume Location is not applicable/listed, use the job/company location from Page Context or nearest Preferred Location.
-                3. Numbers & Ratings: If asked for a number (years, salary, notice days), respond with ONLY the number. For self-rating scales (e.g. 1 to 10 or 1 to 5), respond with ONLY a realistic integer in range (e.g. 7 or 8 for skills listed in resume, 6 otherwise).
-                4. Choice / Yes-No: For yes/no questions respond ONLY "Yes" or "No". For terms/consent/privacy/accuracy acknowledgments respond "Yes". If options are listed in the question, reply ONLY with the closest exact matching option.
-                5. Conciseness: Keep single-line field answers under 20 characters unless an essay/paragraph (like "why this company" or textarea) is explicitly requested.
-                6. Never output placeholder text like "N/A" or "Not applicable" or mention AI tools.
-                7. Only reply UNSURE if there is genuinely no reasonable answer from profile/resume/context.
+                1. Fresher / Experience: Candidate has %s years full-time experience (isFresher=%s). If fresher/0, answer "0" for years of full-time experience, "Yes" for fresher/entry-level questions, and rely truthfully on internships, degree, and projects from the resume (NEVER invent corporate years).
+                2. Education / Degree: Use exact degree details from the resume (e.g. "B.Tech in Computer Science and Engineering" or "Bachelor's degree").
+                3. Last Working Day / Notice: If candidate Notice Period is Immediate and asked for official last working day when serving notice, respond "Immediate" (or "Not serving notice").
+                4. Location Priority: Always use Candidate's Resume Location (%s) as 1st preference for current/home/preferred city questions. Only if the question asks which job/office location to work at or relocate to and Resume Location is not applicable/listed, use the job/company location from Job Context or nearest Preferred Location.
+                5. Numbers & Ratings: If asked for a number (years, salary, notice days), respond with ONLY the number (e.g. "0", "3", "25000"). For rating scales (1 to 10 or 1 to 5), respond ONLY with a single realistic integer in range (7 or 8 for resume skills, 4 for 1-5 scale, etc.).
+                6. Radio Buttons / Dropdown Options: If options are provided inside the question, ALWAYS choose ONLY the single closest exact option text that fits candidate profile + resume + job preferences (e.g., "Immediate Joiner" if Notice Period is Immediate; "Yes" or "No" accurately matching candidate skills in the resume).
+                7. Consent / Yes-No: Respond "Yes" for terms/privacy/consent/relocation/authorization questions unless profile contradicts. Respond concisely (under 20 characters for short fields unless a full explanation/why question).
+                8. Never respond with "UNSURE" for education, skills, years of experience, projects, tools, ratings, relocation, or option-selection questions — synthesize accurately from the resume and profile. Only use UNSURE for genuinely unknown personal IDs (e.g. SSN/passport).
 
                 Answer:
                 """.formatted(

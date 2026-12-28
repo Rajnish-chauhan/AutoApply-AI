@@ -53,16 +53,16 @@ public class ResumeParserService {
 
     public String extractResumeText() {
         CandidateProfile profile = configurationService.getOrCreateProfile();
+        ResumeDocument latest = getLatestParsedResume(profile);
+        if (latest != null && latest.getRawText() != null && !latest.getRawText().isBlank()) {
+            return latest.getRawText();
+        }
         String pathStr = profile.getResumePath();
         if (pathStr != null && !pathStr.isBlank()) {
             File file = new File(pathStr);
             if (file.exists() && file.isFile()) {
                 return parseAndPersist(profile.getId(), file.toPath()).getRawText();
             }
-        }
-        ResumeDocument cached = memoryCache.get(profile.getId());
-        if (cached != null && cached.getRawText() != null && !cached.getRawText().isBlank()) {
-            return cached.getRawText();
         }
         return getCachedOrMongoFallback(profile.getId())
                 .orElse("Resume file not found at local path.");

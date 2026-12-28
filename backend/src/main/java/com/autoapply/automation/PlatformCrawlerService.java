@@ -62,9 +62,18 @@ public class PlatformCrawlerService {
             int listingsFound,
             int unseenProcessed,
             boolean blockedByHumanGate,
-            boolean safetyLimitReached) {
+            boolean safetyLimitReached,
+            boolean pageExhausted) {
+        public CrawlSliceResult(
+                int listingsFound,
+                int unseenProcessed,
+                boolean blockedByHumanGate,
+                boolean safetyLimitReached) {
+            this(listingsFound, unseenProcessed, blockedByHumanGate, safetyLimitReached, true);
+        }
+
         public static CrawlSliceResult empty() {
-            return new CrawlSliceResult(0, 0, false, false);
+            return new CrawlSliceResult(0, 0, false, false, true);
         }
     }
 
@@ -342,14 +351,25 @@ public class PlatformCrawlerService {
                 browserManager.gotoWithRetry(workerPage, careerUrl, 1);
                 browserManager.sleepPauseAware(3);
             }
-            if (workerPage.url() != null && workerPage.url().toLowerCase().contains("linkedin.com/jobs/")
-                    && !PlaywrightBrowserManager.isPlatformSignedOut(workerPage, "LinkedIn")) {
-                Locator easyApply = workerPage.locator(
-                        "button[aria-label*='Easy Apply']:visible, button.jobs-apply-button:visible:has-text('Easy Apply'), button:visible:has-text('Easy Apply')");
-                if (easyApply.count() > 0) {
-                    return executePortalApplyFlow(platform, "linkedin.com", easyApply.first(),
-                            title, company, jobUrl, eval, workerPage, context, screenshotPath, fallbackEmail);
+            if (workerPage.url() != null && workerPage.url().toLowerCase().contains("linkedin.com/jobs/")) {
+                if (!PlaywrightBrowserManager.isPlatformSignedOut(workerPage, "LinkedIn")) {
+                    Locator easyApply = workerPage.locator(
+                            "button[aria-label*='Easy Apply']:visible, button.jobs-apply-button:visible:has-text('Easy Apply'), button:visible:has-text('Easy Apply')");
+                    if (easyApply.count() > 0) {
+                        return executePortalApplyFlow(platform, "linkedin.com", easyApply.first(),
+                                title, company, jobUrl, eval, workerPage, context, screenshotPath, fallbackEmail);
+                    }
+                    Locator externalApply = workerPage.locator(
+                            "button.jobs-apply-button:visible, main button:visible:has-text('Apply'), a[aria-label*='Apply']:visible");
+                    if (externalApply.count() > 0) {
+                        return executePortalApplyFlow(platform, "linkedin.com", externalApply.first(),
+                                title, company, jobUrl, eval, workerPage, context, screenshotPath, fallbackEmail);
+                    }
                 }
+                String detail = !fallbackEmail.isBlank() ? "Email resume to: " + fallbackEmail : "Career Link: " + jobUrl;
+                jobApplicationService.saveOrUpdate(jobUrl, title, company, platform, "Suggested", detail, eval.score(), eval.reason(), null, screenshotPath);
+                botLogService.broadcastApplicationEvent("SUGGESTED", platform, title, company, eval.score(), detail, jobUrl);
+                return false;
             }
             return attemptExternalCareerApply(platform, title, company, jobUrl, eval, workerPage, context, screenshotPath, fallbackEmail);
         } catch (Exception e) {
@@ -619,11 +639,11 @@ public class PlatformCrawlerService {
                 boolean humanGateHit = inspectAndEvaluateListing(
                         "Indeed", title, company, href, "#jobDescriptionText", context);
                 if (humanGateHit) {
-                    return new CrawlSliceResult(totalFound, unseenProcessed, true, false);
+                    return new CrawlSliceResult(totalFound, unseenProcessed, true, false, false);
                 }
             }
         }
-        return new CrawlSliceResult(totalFound, unseenProcessed, false, false);
+        return new CrawlSliceResult(totalFound, unseenProcessed, false, false, unseenProcessed < cap);
     }
 
     public CrawlSliceResult crawlNaukriQuerySlice(Page page, BrowserContext context, String query, int pageNum, int sliceLimit) {
@@ -706,11 +726,11 @@ public class PlatformCrawlerService {
                 boolean humanGateHit = inspectAndEvaluateListing(
                         "Naukri", title, company, href, ".job-desc, .jd-header-title, #jobDescriptionText", context);
                 if (humanGateHit) {
-                    return new CrawlSliceResult(totalFound, unseenProcessed, true, false);
+                    return new CrawlSliceResult(totalFound, unseenProcessed, true, false, false);
                 }
             }
         }
-        return new CrawlSliceResult(totalFound, unseenProcessed, false, false);
+        return new CrawlSliceResult(totalFound, unseenProcessed, false, false, unseenProcessed < cap);
     }
 
     public CrawlSliceResult crawlLinkedInQuerySlice(Page page, BrowserContext context, String query, int pageNum, int sliceLimit) {
@@ -896,19 +916,20 @@ public class PlatformCrawlerService {
                     }
                     unseenProcessed++;
 
-                    boolean humanGateHit = inspectAndEvaluateListing(
-                            "LinkedIn", title, company, canonicalHref,
-                            ".jobs-description__content, .jobs-box__html-content, #job-details, .jobs-description, div[class*='description']",
-                            context);
+                boolean humanGateHit = inspectAndEvaluateListing(
+                        "LinkedIn", title, company, canonicalHref,
+                        ".jobs-description__content, .jobs-box__html-content, #job-details, .jobs-description, div[class*='description']",
+                        context);
                     if (humanGateHit) {
-                        return new CrawlSliceResult(totalFound, unseenProcessed, true, false);
+                        return new CrawlSliceResult(totalFound, unseenProcessed, true, false, false);
                     }
                 } catch (Exception e) {
                     botLogService.warn("LINKEDIN", "Card processing error: " + e.getMessage());
                 }
             }
         }
-        return new CrawlSliceResult(totalFound, unseenProcessed, false, false);
+        boolean pageExhausted = unseenProcessed < cap;
+        return new CrawlSliceResult(totalFound, unseenProcessed, false, false, pageExhausted);
     }
 
     private String buildLinkedInSearchUrl(
@@ -980,6 +1001,9 @@ public class PlatformCrawlerService {
         botLogService.info("WEBSCAN", "Scanning public web career pages for '" + query + "'...");
         List<JobScraperService.ScrapedJobResult> scraped = jobScraperService.fastScrapeJobs(
                 query, "India", Math.min(Math.max(cap, 5), 10), linkedInEnabled ? 50 : 0);
+        if (scraped.isEmpty() && linkedInEnabled) {
+            scraped = jobScraperService.fastScrapeJobs(query, "India", Math.min(Math.max(cap, 5), 10), 0);
+        }
         int processed = 0;
 
         for (JobScraperService.ScrapedJobResult item : scraped) {

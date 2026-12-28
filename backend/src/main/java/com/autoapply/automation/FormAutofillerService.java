@@ -56,11 +56,15 @@ public class FormAutofillerService {
                     p -> isCandidateFresher(p) ? "Yes" : "No", "Yes"),
             new VaultRule(List.of("experience", "years of experience", "total experience", "work experience", "exp in years"),
                     p -> p.getQaVault().getExperienceYears(), "0"),
+            new VaultRule(List.of("last working day", "serving notice"),
+                    p -> isImmediateNotice(p) ? "Immediate" : "", ""),
             new VaultRule(List.of("notice period", "notice_period", "joining time"),
                     p -> p.getQaVault().getNoticePeriod(), "Immediate"),
-            new VaultRule(List.of("current/last ctc", "present/last ctc", "last ctc", "current ctc", "current salary", "current compensation", "present ctc", "present salary"),
+            new VaultRule(List.of("offer in hand", "another offer", "existing offer"),
+                    p -> "No", "No"),
+            new VaultRule(List.of("current/last ctc", "present/last ctc", "last ctc", "current ctc", "current salary", "current fixed", "current total", "current annual", "current package", "current compensation", "present ctc", "present salary"),
                     p -> p.getQaVault().getCurrentCtc(), "0"),
-            new VaultRule(List.of("expected ctc", "expected salary", "expected compensation", "desired salary", "desired ctc"),
+            new VaultRule(List.of("expected ctc", "expected salary", "expected gross", "expected fixed", "expected total", "expected annual", "expected package", "expected compensation", "desired salary", "desired ctc"),
                     p -> p.getQaVault().getExpectedCtc(), "Negotiable"),
             new VaultRule(List.of("gender", "sex"),
                     p -> p.getQaVault().getGender(), "Decline to state"),
@@ -136,7 +140,9 @@ public class FormAutofillerService {
         CandidateProfile profile = configurationService.getOrCreateProfile();
         int filledCount = 0;
         int doubtCount = 0;
-        int maxSteps = 12;
+        int maxSteps = 15;
+        String lastStepSignature = "";
+        int sameStepAttempts = 0;
 
         try {
             if (page == null || page.isClosed()) {
@@ -174,6 +180,11 @@ public class FormAutofillerService {
                         if (label.isBlank() || isNavigationSearchInput(field, label)) {
                             continue;
                         }
+                        String lowerLbl = label.toLowerCase();
+                        boolean required = isRequiredField(field, label);
+                        if (!required && (lowerLbl.equals("photo") || lowerLbl.contains("profile photo") || lowerLbl.contains("headshot"))) {
+                            continue;
+                        }
 
                         Optional<String> vaultAnswer = matchVault(label, profile);
                         if (vaultAnswer.isPresent()) {
@@ -191,8 +202,10 @@ public class FormAutofillerService {
                             continue;
                         }
 
-                        addFormDoubt(label, jobTitle, company, jobUrl, platform);
-                        doubtCount++;
+                        if (required) {
+                            addFormDoubt(label, jobTitle, company, jobUrl, platform);
+                            doubtCount++;
+                        }
                     } catch (Exception ignored) {
                     }
                 }
@@ -209,6 +222,7 @@ public class FormAutofillerService {
                         if (label.isBlank()) {
                             continue;
                         }
+                        boolean required = isRequiredField(ta, label);
 
                         Optional<String> vaultAnswer = matchVault(label, profile);
                         if (vaultAnswer.isPresent()) {
@@ -223,7 +237,7 @@ public class FormAutofillerService {
                             ta.fill(aiAnswer.get());
                             botLogService.info("AUTOFILL", "AI-filled textarea '" + label + "'");
                             filledCount++;
-                        } else {
+                        } else if (required) {
                             addFormDoubt(label, jobTitle, company, jobUrl, platform);
                             doubtCount++;
                         }
@@ -305,82 +319,87 @@ public class FormAutofillerService {
                     }
                 }
 
-                // 4. Radio groups & checkboxes
+                // 4. Radio groups, ARIA radiogroups & checkboxes (handles LinkedIn SDUI div[role='radio'])
                 List<Locator> radioGroups = queryInScope(page, scope,
                         "fieldset:visible, div[role='radiogroup']:visible, div[role='group']:visible, fieldset, div[role='radiogroup']").all();
                 for (Locator group : radioGroups) {
                     try {
-                        Locator legend = group.locator("legend, label, span[class*='label']");
-                        if (legend.count() == 0) {
-                            continue;
-                        }
-                        String question = legend.first().innerText().trim();
-                        if (question.isBlank()) {
+                        if (isRadioGroupAlreadyChecked(group)) {
                             continue;
                         }
 
-                        List<Locator> options = group.locator("input[type='radio'], input[type='checkbox']").all();
+                        List<Locator> options = resolveGroupOptions(group);
                         if (options.isEmpty()) {
-                            continue;
-                        }
-                        boolean anyChecked = false;
-                        for (Locator opt : options) {
-                            try {
-                                if (opt.isChecked()) {
-                                    anyChecked = true;
-                                    break;
-                                }
-                            } catch (Exception ignored) {
-                            }
-                        }
-                        if (anyChecked) {
                             continue;
                         }
 
                         List<String> optionLabels = new ArrayList<>();
                         for (Locator opt : options) {
-                            String optLabel = getFieldLabel(opt, page);
-                            if (optLabel.isBlank()) {
-                                try {
-                                    optLabel = opt.locator("xpath=..").innerText().trim();
-                                } catch (Exception ignored) {
-                                }
-                            }
+                            String optLabel = extractOptionLabel(opt, page);
                             optionLabels.add(optLabel.isBlank() ? "Unknown" : optLabel);
+                        }
+
+                        String question = extractGroupQuestion(group, page, options, optionLabels);
+                        if (question.isBlank()) {
+                            continue;
                         }
 
                         boolean selected = false;
                         Optional<String> vaultAnswer = matchVault(question, profile);
                         if (vaultAnswer.isPresent()) {
-                            for (int i = 0; i < optionLabels.size(); i++) {
-                                if (matchesOption(optionLabels.get(i), vaultAnswer.get())) {
-                                    selectRadioOrCheckbox(options.get(i));
-                                    filledCount++;
-                                    selected = true;
-                                    break;
-                                }
-                            }
+                            selected = trySelectMatchingOption(options, optionLabels, vaultAnswer.get(), question);
                             if (selected) {
+                                filledCount++;
                                 continue;
                             }
                         }
 
                         String joinedLabels = String.join(", ", optionLabels.subList(0, Math.min(optionLabels.size(), 10)));
                         Optional<String> aiAnswer = aiFormAnswerService.answerFormQuestion(
-                                question + " Options: [" + joinedLabels + "]", jobTitle, company, pageContext);
+                                question + " Options: [" + joinedLabels + "]. Choose ONLY the best option for this candidate and job.",
+                                jobTitle, company, pageContext);
                         if (aiAnswer.isPresent()) {
-                            for (int i = 0; i < optionLabels.size(); i++) {
-                                if (matchesOption(optionLabels.get(i), aiAnswer.get())) {
-                                    selectRadioOrCheckbox(options.get(i));
-                                    filledCount++;
-                                    selected = true;
-                                    break;
-                                }
+                            selected = trySelectMatchingOption(options, optionLabels, aiAnswer.get(), question);
+                            if (selected) {
+                                filledCount++;
                             }
                         }
-                        if (!selected && isRequiredField(group, question)) {
+                        if (!selected && (isRequiredField(group, question) || isGroupRequiredError(group))) {
                             addFormDoubt(question, jobTitle, company, jobUrl, platform);
                             doubtCount++;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+
+                // 4b. Standalone consent / required checkboxes outside fieldsets
+                List<Locator> standaloneChecks = queryInScope(page, scope,
+                        "input[type='checkbox']:not(fieldset input):not([role='radiogroup'] input)").all();
+                for (Locator cb : standaloneChecks) {
+                    try {
+                        if (cb.isChecked()) {
+                            continue;
+                        }
+                        String label = getFieldLabel(cb, page);
+                        if (label.isBlank() || isNavigationSearchInput(cb, label)) {
+                            continue;
+                        }
+                        String lower = label.toLowerCase();
+                        if (lower.contains("follow ")) {
+                            continue;
+                        }
+                        Optional<String> vaultAns = matchVault(label, profile);
+                        if (vaultAns.isPresent() && "yes".equalsIgnoreCase(vaultAns.get())) {
+                            selectRadioOrCheckbox(cb);
+                            botLogService.info("AUTOFILL", "Checked consent box '" + label + "'");
+                            filledCount++;
+                        } else if (isRequiredField(cb, label)) {
+                            Optional<String> aiAns = aiFormAnswerService.answerFormQuestion(
+                                    label + " (Should this checkbox be checked? Answer Yes or No)", jobTitle, company, pageContext);
+                            if (aiAns.isPresent() && aiAns.get().toLowerCase().contains("yes")) {
+                                selectRadioOrCheckbox(cb);
+                                filledCount++;
+                            }
                         }
                     } catch (Exception ignored) {
                     }
@@ -452,6 +471,7 @@ public class FormAutofillerService {
                                 doubtCount + " unanswered question(s) before Next step");
                     }
                     botLogService.info("AUTOFILL", "Multi-step form: Clicking Next (step " + (step + 1) + ")...");
+                    String beforeSig = extractStepSignature(page, scope);
                     try {
                         nextBtn.first().scrollIntoViewIfNeeded();
                         nextBtn.first().click();
@@ -463,6 +483,21 @@ public class FormAutofillerService {
                                 retryNext.first().click();
                                 PlaywrightBrowserManager.sleepSeconds(2);
                             }
+                        }
+                        String afterSig = extractStepSignature(page, resolveFormScope(page));
+                        if (!afterSig.isBlank() && afterSig.equals(beforeSig)) {
+                            sameStepAttempts++;
+                            if (!lastStepSignature.equals(afterSig)) {
+                                lastStepSignature = afterSig;
+                            }
+                            if (sameStepAttempts >= 2) {
+                                String stuckMsg = "Form validation blocked advancing step (required field missing or invalid input).";
+                                addHumanInterventionDoubt(stuckMsg, jobTitle, company, jobUrl, platform);
+                                return new AutofillOutcome(false, true, filledCount, Math.max(doubtCount, 1), stuckMsg);
+                            }
+                        } else {
+                            sameStepAttempts = 0;
+                            lastStepSignature = afterSig;
                         }
                     } catch (Exception e) {
                         String msg = "Could not advance multi-step form automatically.";
@@ -560,6 +595,11 @@ public class FormAutofillerService {
         } catch (Exception ignored) {
         }
         try {
+            String role = control.getAttribute("role");
+            if ("radio".equalsIgnoreCase(role) || "checkbox".equalsIgnoreCase(role)) {
+                control.click(new Locator.ClickOptions().setForce(true));
+                return;
+            }
             control.check(new Locator.CheckOptions().setForce(true));
         } catch (Exception e) {
             control.click(new Locator.ClickOptions().setForce(true));
@@ -710,6 +750,183 @@ public class FormAutofillerService {
             }
         }
         return Optional.empty();
+    }
+
+    private static boolean isImmediateNotice(CandidateProfile p) {
+        if (p == null || p.getQaVault() == null || p.getQaVault().getNoticePeriod() == null) {
+            return true;
+        }
+        return p.getQaVault().getNoticePeriod().trim().toLowerCase().contains("immediate");
+    }
+
+    private boolean isRadioGroupAlreadyChecked(Locator group) {
+        try {
+            if (group.locator("input[type='radio']:checked, input[type='checkbox']:checked").count() > 0) {
+                return true;
+            }
+            if (group.locator("[role='radio'][aria-checked='true'], [role='checkbox'][aria-checked='true']").count() > 0) {
+                return true;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    private List<Locator> resolveGroupOptions(Locator group) {
+        try {
+            Locator roleOpts = group.locator("[role='radio'], [role='checkbox']");
+            if (roleOpts.count() > 0) {
+                return roleOpts.all();
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            return group.locator("input[type='radio'], input[type='checkbox']").all();
+        } catch (Exception ignored) {
+            return List.of();
+        }
+    }
+
+    private String extractOptionLabel(Locator opt, Page page) {
+        try {
+            String role = opt.getAttribute("role");
+            if ("radio".equalsIgnoreCase(role) || "checkbox".equalsIgnoreCase(role)) {
+                String txt = opt.innerText();
+                if (txt != null && !txt.isBlank()) {
+                    return txt.replaceAll("\\s+", " ").trim();
+                }
+            }
+            String id = opt.getAttribute("id");
+            if (id != null && !id.isBlank()) {
+                Locator lbl = page.locator("label[for='" + id + "']");
+                if (lbl.count() > 0) {
+                    String txt = lbl.first().innerText();
+                    if (txt != null && !txt.isBlank()) {
+                        return txt.replaceAll("\\s+", " ").trim();
+                    }
+                }
+            }
+            Object closestTxt = opt.evaluate("el => {" +
+                    "const roleEl = el.closest('[role=\"radio\"], [role=\"checkbox\"], label');" +
+                    "if (roleEl && (roleEl.innerText || '').trim()) return roleEl.innerText;" +
+                    "return (el.parentElement && el.parentElement.innerText) ? el.parentElement.innerText : '';" +
+                    "}");
+            if (closestTxt != null && !closestTxt.toString().isBlank()) {
+                return closestTxt.toString().replaceAll("\\s+", " ").trim();
+            }
+            String aria = opt.getAttribute("aria-label");
+            if (aria != null && !aria.isBlank()) {
+                return aria.trim();
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
+    }
+
+    private String extractGroupQuestion(Locator group, Page page, List<Locator> options, List<String> optionLabels) {
+        try {
+            String groupAria = group.getAttribute("aria-label");
+            if (groupAria != null && groupAria.trim().length() > 2) {
+                return groupAria.trim();
+            }
+            String labelledBy = group.getAttribute("aria-labelledby");
+            if (labelledBy != null && !labelledBy.isBlank()) {
+                Locator lEl = page.locator("#" + labelledBy.trim().split("\\s+")[0]);
+                if (lEl.count() > 0) {
+                    String txt = lEl.first().innerText().trim();
+                    if (!txt.isBlank()) {
+                        return txt;
+                    }
+                }
+            }
+            Locator legend = group.locator("legend, span[class*='label']");
+            if (legend.count() > 0) {
+                String txt = legend.first().innerText().trim();
+                if (!txt.isBlank() && optionLabels.stream().noneMatch(o -> o.equalsIgnoreCase(txt))) {
+                    return txt;
+                }
+            }
+            for (Locator opt : options) {
+                String optAria = opt.getAttribute("aria-label");
+                if (optAria != null && optAria.trim().length() > 2
+                        && optionLabels.stream().noneMatch(o -> o.equalsIgnoreCase(optAria.trim()))) {
+                    return optAria.trim();
+                }
+            }
+            Locator firstLabel = group.locator("label");
+            if (firstLabel.count() > 0) {
+                String txt = firstLabel.first().innerText().trim();
+                if (!txt.isBlank() && (txt.endsWith("*") || txt.endsWith("?")
+                        || optionLabels.stream().noneMatch(o -> o.equalsIgnoreCase(txt)))) {
+                    return txt;
+                }
+            }
+            Object prevText = group.evaluate("el => {" +
+                    "let p = el.previousElementSibling;" +
+                    "if (p && (p.innerText || '').trim()) return p.innerText;" +
+                    "const wrap = el.parentElement;" +
+                    "if (wrap) {" +
+                    "  const txt = (wrap.innerText || '').replace(el.innerText || '', '').trim();" +
+                    "  if (txt) return txt.split('\\n')[0];" +
+                    "}" +
+                    "return '';" +
+                    "}");
+            if (prevText != null && !prevText.toString().isBlank()) {
+                return prevText.toString().replaceAll("\\s+", " ").trim();
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
+    }
+
+    private boolean isGroupRequiredError(Locator group) {
+        try {
+            Object txt = group.evaluate("el => ((el.parentElement ? el.parentElement.innerText : el.innerText) || '').toLowerCase()");
+            return txt != null && (txt.toString().contains("this field is required") || txt.toString().contains("*"));
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private boolean trySelectMatchingOption(List<Locator> options, List<String> optionLabels, String desired, String question) {
+        if (desired == null || desired.isBlank()) {
+            return false;
+        }
+        String dLower = desired.toLowerCase().trim();
+        // Pass 1: exact case-insensitive label match
+        for (int i = 0; i < optionLabels.size(); i++) {
+            if (optionLabels.get(i).equalsIgnoreCase(dLower)) {
+                selectRadioOrCheckbox(options.get(i));
+                botLogService.info("AUTOFILL", "Selected '" + optionLabels.get(i) + "' for '" + question + "'");
+                return true;
+            }
+        }
+        // Pass 2: smart option match
+        for (int i = 0; i < optionLabels.size(); i++) {
+            if (matchesOption(optionLabels.get(i), desired)) {
+                selectRadioOrCheckbox(options.get(i));
+                botLogService.info("AUTOFILL", "Selected '" + optionLabels.get(i) + "' for '" + question + "'");
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String extractStepSignature(Page page, Locator scope) {
+        try {
+            Locator target = scope != null ? scope : page.locator("body");
+            if (target.count() == 0) {
+                return "";
+            }
+            String txt = target.first().innerText();
+            if (txt == null) {
+                return "";
+            }
+            String collapsed = txt.replaceAll("\\s+", " ").trim();
+            return collapsed.length() > 260 ? collapsed.substring(0, 260) : collapsed;
+        } catch (Exception ignored) {
+            return "";
+        }
     }
 
     private static boolean isCandidateFresher(CandidateProfile p) {

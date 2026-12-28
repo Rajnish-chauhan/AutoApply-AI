@@ -23,7 +23,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 public class BotOrchestratorService {
 
     private static final int SLICE_BATCH_SIZE = 2;
-    private static final int MAX_PLATFORM_PAGES = 3;
+    private static final int MAX_PLATFORM_PAGES = 25;
 
     private final ConcurrentLinkedQueue<JobApplication> approvedJobQueue = new ConcurrentLinkedQueue<>();
     private final BotStateHolder stateHolder;
@@ -60,13 +60,13 @@ public class BotOrchestratorService {
         }
         stateHolder.setBotPaused(false);
         stateHolder.setBotStopping(false);
-        stateHolder.setPausedFromStatus("Preparing Platforms");
-        stateHolder.setCurrentStatus("Initializing Browser");
+        stateHolder.setPausedFromStatus("Connecting Portals...");
+        stateHolder.setCurrentStatus("Searching Jobs...");
         botLogService.broadcastStatus(Map.of(
                 "running", true,
                 "paused", false,
                 "stopping", false,
-                "status", "Initializing Browser"));
+                "status", "Searching Jobs..."));
 
         Thread.ofVirtual().name("autoapply-bot-main").start(this::runBotLoop);
         return true;
@@ -88,7 +88,7 @@ public class BotOrchestratorService {
             stateHolder.setBotPaused(false);
             String resumedStatus = stateHolder.getPausedFromStatus();
             if (resumedStatus == null || resumedStatus.isBlank() || "Idle".equalsIgnoreCase(resumedStatus)) {
-                resumedStatus = "Running Automation";
+                resumedStatus = "Searching Jobs...";
             }
             stateHolder.setCurrentStatus(resumedStatus);
         }
@@ -218,7 +218,7 @@ public class BotOrchestratorService {
                 continue;
             }
 
-            stateHolder.setCurrentStatus(portal + " Auth Check");
+            stateHolder.setCurrentStatus("Connecting " + portal + "...");
             Page page = readyPages.isEmpty() && !context.pages().isEmpty()
                     ? context.pages().getFirst()
                     : context.newPage();
@@ -268,6 +268,7 @@ public class BotOrchestratorService {
         Set<String> blockedPlatforms = new HashSet<>();
         Set<String> exhaustedKeys = new HashSet<>();
         Map<String, Integer> processedCounts = new HashMap<>();
+        Map<String, Integer> pageIndices = new HashMap<>();
 
         for (int pass = 0; pass < MAX_PLATFORM_PAGES && stateHolder.isBotRunning(); pass++) {
             boolean anyProgress = false;
@@ -300,7 +301,8 @@ public class BotOrchestratorService {
 
                     drainApprovedJobsOnOwnerThread(context);
 
-                    String statusLabel = "Scanning " + platform + " (" + query + ")";
+                    int activePageNum = pageIndices.getOrDefault(key, 0);
+                    String statusLabel = "Searching Jobs · " + platform + " (" + query + ")";
                     stateHolder.setCurrentStatus(statusLabel);
                     botLogService.broadcastStatus(Map.of(
                             "running", true,
@@ -309,7 +311,7 @@ public class BotOrchestratorService {
                             "status", statusLabel));
 
                     PlatformCrawlerService.CrawlSliceResult result = crawlerService.crawlPlatformQuerySlice(
-                            platform, platformPages.get(platform), context, query, pass, sliceCap);
+                            platform, platformPages.get(platform), context, query, activePageNum, sliceCap);
 
                     if (result.safetyLimitReached()) {
                         return;
@@ -322,6 +324,10 @@ public class BotOrchestratorService {
 
                     int updatedTotal = alreadyDone + result.unseenProcessed();
                     processedCounts.put(key, updatedTotal);
+
+                    if (result.pageExhausted()) {
+                        pageIndices.put(key, activePageNum + 1);
+                    }
 
                     if (result.listingsFound() == 0 || updatedTotal >= maxJobs) {
                         exhaustedKeys.add(key);
