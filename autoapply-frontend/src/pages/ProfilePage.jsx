@@ -44,27 +44,23 @@ export function ProfilePage() {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!profile.fullName?.trim()) {
-      toast.error('Full name is required', 'Please enter your name before saving.');
-      return;
-    }
     setSaving(true);
     try {
       const cleanProfile = {
         ...profile,
-        fullName: profile.fullName.trim(),
-        email: profile.email?.trim() || '',
-        phone: profile.phone?.trim() || '',
-        countryCode: profile.countryCode?.trim() || '+91',
-        linkedinUrl: profile.linkedinUrl?.trim() || '',
-        githubUrl: profile.githubUrl?.trim() || '',
-        portfolioUrl: profile.portfolioUrl?.trim() || '',
-        resumePath: profile.resumePath?.trim() || '',
+        fullName: profile.fullName?.trim() ?? '',
+        email: profile.email?.trim() ?? '',
+        phone: profile.phone?.trim() ?? '',
+        countryCode: profile.countryCode?.trim() ?? '',
+        linkedinUrl: profile.linkedinUrl?.trim() ?? '',
+        githubUrl: profile.githubUrl?.trim() ?? '',
+        portfolioUrl: profile.portfolioUrl?.trim() ?? '',
+        resumePath: profile.resumePath?.trim() ?? '',
         qaVault: {
           ...qa,
-          experienceYears: qa.experienceYears?.trim() || '',
-          currentCtc: qa.currentCtc?.trim() || '',
-          expectedCtc: qa.expectedCtc?.trim() || '',
+          experienceYears: qa.experienceYears?.trim() ?? '',
+          currentCtc: qa.currentCtc?.trim() ?? '',
+          expectedCtc: qa.expectedCtc?.trim() ?? '',
         },
       };
       const saved = await profileApi.save(cleanProfile);
@@ -115,69 +111,113 @@ export function ProfilePage() {
       <Card>
         <CardHeader>
           <CardTitle>Personal Details</CardTitle>
-          <CardDescription>Primary contact details populated into job applications.</CardDescription>
+          <CardDescription>Contact details populated into job applications. All fields can be edited or left optional.</CardDescription>
         </CardHeader>
-        <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Field label="Full Name">
-            <Input
-              type="text"
-              value={profile.fullName || ''}
-              onChange={(e) => setProfile({ ...profile, fullName: e.target.value })}
-            />
-          </Field>
-          <Field label="Email Address">
-            <Input
-              type="email"
-              value={profile.email || ''}
-              onChange={(e) => setProfile({ ...profile, email: e.target.value })}
-            />
-          </Field>
-          <Field label="Phone Number">
-            <Input
-              type="text"
-              value={profile.phone || ''}
-              onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
-            />
-          </Field>
-          <Field label="Country Code">
-            <Input
-              type="text"
-              value={profile.countryCode ?? '+91'}
-              onChange={(e) => setProfile({ ...profile, countryCode: e.target.value })}
-            />
-          </Field>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Field label="Full Name (Optional)">
+              <Input
+                type="text"
+                value={profile.fullName ?? ''}
+                onChange={(e) => setProfile({ ...profile, fullName: e.target.value })}
+                placeholder="Your Full Name"
+              />
+            </Field>
+            <Field label="Email Address (Optional)">
+              <Input
+                type="email"
+                value={profile.email ?? ''}
+                onChange={(e) => setProfile({ ...profile, email: e.target.value })}
+                placeholder="you@example.com"
+              />
+            </Field>
+            <Field
+              label="Phone with Country Code (Optional)"
+              hint="Enter dial code (e.g. +91) and phone number, or pick a quick dial code below."
+              className="md:col-span-2"
+            >
+              <div className="space-y-2">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <Input
+                    type="text"
+                    value={profile.countryCode ?? ''}
+                    onChange={(e) => setProfile({ ...profile, countryCode: e.target.value })}
+                    placeholder="+91"
+                    className="sm:w-28"
+                    aria-label="Country Code"
+                  />
+                  <Input
+                    type="text"
+                    value={profile.phone ?? ''}
+                    onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
+                    placeholder="Phone number (e.g. 9876543210)"
+                    className="flex-1"
+                    aria-label="Phone Number"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-zinc-500">Quick dial codes:</span>
+                  {['+91', '+1', '+44', '+61', '+65', '+971'].map((code) => (
+                    <button
+                      key={code}
+                      type="button"
+                      onClick={() => setProfile({ ...profile, countryCode: code })}
+                      className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                        profile.countryCode === code
+                          ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
+                          : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                      }`}
+                    >
+                      {code}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </Field>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 pt-3 border-t border-zinc-800/70">
+            <span className="text-[11px] text-zinc-500">Save personal contact and country code updates directly.</span>
+            <Button type="submit" size="sm" loading={saving}>
+              <Save className="w-3.5 h-3.5" />
+              Save
+            </Button>
+          </div>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>Links &amp; Resume PDF</CardTitle>
+          <CardTitle>Links &amp; Resume PDF (Optional)</CardTitle>
           <CardDescription>Upload a PDF resume to parse and index into semantic context.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Field label="LinkedIn URL">
+            <Field label="LinkedIn URL (Optional)">
               <Input
                 type="text"
                 value={profile.linkedinUrl || ''}
                 onChange={(e) => setProfile({ ...profile, linkedinUrl: e.target.value })}
+                placeholder="https://linkedin.com/in/..."
               />
             </Field>
-            <Field label="GitHub URL">
+            <Field label="GitHub URL (Optional)">
               <Input
                 type="text"
                 value={profile.githubUrl || ''}
                 onChange={(e) => setProfile({ ...profile, githubUrl: e.target.value })}
+                placeholder="https://github.com/..."
               />
             </Field>
-            <Field label="Portfolio Website">
+            <Field label="Portfolio Website (Optional)">
               <Input
                 type="text"
                 value={profile.portfolioUrl || ''}
                 onChange={(e) => setProfile({ ...profile, portfolioUrl: e.target.value })}
+                placeholder="https://rajnishsystems.in"
               />
             </Field>
-            <Field label="Resume PDF">
+            <Field label="Resume PDF (Optional)">
               <div className="flex gap-2">
                 <Input
                   type="text"

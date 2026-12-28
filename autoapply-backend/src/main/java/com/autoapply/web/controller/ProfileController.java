@@ -66,10 +66,10 @@ public class ProfileController {
     @PutMapping
     public CandidateProfile updateProfile(@Valid @RequestBody ProfileRequest req) {
         CandidateProfile updated = new CandidateProfile();
-        updated.setFullName(req.fullName());
-        updated.setEmail(req.email());
-        updated.setPhone(req.phone());
-        updated.setCountryCode(req.countryCode());
+        updated.setFullName(req.fullName() != null ? req.fullName().trim() : "");
+        updated.setEmail(req.email() != null ? req.email().trim() : "");
+        updated.setPhone(req.phone() != null ? req.phone().trim() : "");
+        updated.setCountryCode(req.countryCode() != null ? req.countryCode().trim() : "");
         updated.setLinkedinUrl(req.linkedinUrl());
         updated.setGithubUrl(req.githubUrl());
         updated.setPortfolioUrl(req.portfolioUrl());

@@ -181,11 +181,11 @@ export function SettingsPage({ refreshAll }) {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    const dailyApplyCap = Number(form.dailyApplyCap);
-    const minDelaySeconds = Number(form.minDelaySeconds);
-    const maxDelaySeconds = Number(form.maxDelaySeconds);
-    const minScore = Number(form.minScore);
-    const maxJobsPerQuery = Number(form.maxJobsPerQuery);
+    const dailyApplyCap = form.dailyApplyCap === '' ? 25 : Number(form.dailyApplyCap);
+    const minDelaySeconds = form.minDelaySeconds === '' ? 15 : Number(form.minDelaySeconds);
+    const maxDelaySeconds = form.maxDelaySeconds === '' ? 45 : Number(form.maxDelaySeconds);
+    const minScore = form.minScore === '' ? 70 : Number(form.minScore);
+    const maxJobsPerQuery = form.maxJobsPerQuery === '' ? 10 : Number(form.maxJobsPerQuery);
 
     if (!Number.isFinite(dailyApplyCap) || dailyApplyCap < 1 || dailyApplyCap > 500) {
       toast.error('Invalid Daily Cap', 'Daily Cap must be between 1 and 500.');
@@ -482,13 +482,13 @@ export function SettingsPage({ refreshAll }) {
         </CardHeader>
         <CardContent className="space-y-4">
           <TagChipInput
-            label="Target Job Queries"
+            label="Target Job Queries (Optional)"
             items={form.queries}
             onChange={(queries) => setForm({ ...form, queries })}
             placeholder="e.g. Java Spring Boot Developer"
           />
           <TagChipInput
-            label="Skip Keywords"
+            label="Skip Keywords (Optional)"
             items={form.skipKeywords}
             onChange={(skipKeywords) => setForm({ ...form, skipKeywords })}
             placeholder="e.g. Senior Staff, Unpaid, PHP"

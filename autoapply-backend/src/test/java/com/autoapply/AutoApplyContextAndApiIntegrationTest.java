@@ -184,4 +184,23 @@ class AutoApplyContextAndApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.cleared").value(true));
     }
+
+    @Test
+    void allowsOptionalProfileFieldsWhenSavingPhoneWithCountryCode() throws Exception {
+        String partialPhonePayload = """
+                {
+                  "fullName": "",
+                  "email": "",
+                  "countryCode": "+44",
+                  "phone": "7700900077"
+                }
+                """;
+
+        mockMvc.perform(put("/api/profile")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(partialPhonePayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.countryCode").value("+44"))
+                .andExpect(jsonPath("$.phone").value("7700900077"));
+    }
 }
