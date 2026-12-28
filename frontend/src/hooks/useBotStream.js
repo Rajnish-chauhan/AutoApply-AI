@@ -39,8 +39,25 @@ export function useBotStream() {
   }, []);
 
   useEffect(() => {
-    refreshAll();
-    const timer = setInterval(refreshAll, 5000);
+    let active = true;
+    const syncNow = async () => {
+      try {
+        const [m, ai, recentLogs] = await Promise.all([
+          dashboardApi.getMetrics(),
+          dashboardApi.getAiStatus(),
+          dashboardApi.getLogs(),
+        ]);
+        if (!active) return;
+        setMetrics(m);
+        setAiStatus(ai);
+        setLogs(recentLogs);
+      } catch {
+        // Backend might still be starting up
+      }
+    };
+
+    void syncNow();
+    const timer = setInterval(syncNow, 5000);
 
     const sse = new EventSource('/api/dashboard/stream');
     sse.addEventListener('log', (event) => {
@@ -61,10 +78,11 @@ export function useBotStream() {
     });
 
     return () => {
+      active = false;
       clearInterval(timer);
       sse.close();
     };
-  }, [refreshAll]);
+  }, []);
 
   return { metrics, aiStatus, logs, refreshAll };
 }
