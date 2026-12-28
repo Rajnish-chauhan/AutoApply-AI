@@ -80,14 +80,19 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
   }, [chatMessages.length, chatLoading]);
 
   const handleToggleBot = async () => {
+    if (metrics.botStopping) return;
     setBotBusy(true);
     try {
       if (metrics.botRunning) {
         await dashboardApi.stopBot();
-        toast.info('Automation stopped', 'Active browser workflow has been stopped.');
+        toast.info('Stopping automation...');
       } else {
-        await dashboardApi.startBot();
-        toast.success('Automation started', 'Searching matched listings and processing queue.');
+        const res = await dashboardApi.startBot();
+        if (res?.started === false) {
+          toast.info('Previous session still closing', 'Wait a moment and try starting again.');
+        } else {
+          toast.success('Automation started');
+        }
       }
       await refreshAll();
     } catch (err) {
@@ -98,10 +103,11 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
   };
 
   const handlePauseBot = async () => {
+    if (!metrics.botRunning || metrics.botStopping) return;
     setBotBusy(true);
     try {
-      await dashboardApi.pauseBot();
-      toast.info(metrics.botPaused ? 'Automation resumed' : 'Automation paused');
+      const res = await dashboardApi.pauseBot();
+      toast.info(res?.paused ? 'Automation paused' : 'Automation resumed');
       await refreshAll();
     } catch (err) {
       toast.error('Pause toggle failed', err.response?.data?.detail || err.message);
@@ -218,16 +224,17 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
         <div className="flex items-center gap-2">
           <Button
             variant={metrics.botRunning ? 'destructive' : 'default'}
-            loading={botBusy}
+            loading={botBusy || metrics.botStopping}
+            disabled={metrics.botStopping}
             onClick={handleToggleBot}
           >
-            {metrics.botRunning ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-            {metrics.botRunning ? 'Stop Automation' : 'Start Automation'}
+            {!metrics.botStopping && (metrics.botRunning ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />)}
+            {metrics.botStopping ? 'Stopping...' : metrics.botRunning ? 'Stop Automation' : 'Start Automation'}
           </Button>
 
           <Button
-            variant="outline"
-            disabled={!metrics.botRunning || botBusy}
+            variant={metrics.botPaused ? 'secondary' : 'outline'}
+            disabled={!metrics.botRunning || metrics.botStopping || botBusy}
             onClick={handlePauseBot}
           >
             {metrics.botPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}

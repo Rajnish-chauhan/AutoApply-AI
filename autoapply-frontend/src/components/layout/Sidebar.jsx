@@ -46,17 +46,21 @@ export function Sidebar({ metrics, mobileOpen = false, onClose }) {
     },
   ];
 
-  const dotClass = metrics.botPaused
-    ? 'bg-amber-400'
-    : metrics.botRunning
-      ? 'bg-emerald-400 animate-pulse'
-      : 'bg-emerald-500';
+  const dotClass = metrics.botStopping
+    ? 'bg-amber-400 animate-pulse'
+    : metrics.botPaused
+      ? 'bg-amber-400'
+      : metrics.botRunning
+        ? 'bg-emerald-400 animate-pulse'
+        : 'bg-emerald-500';
 
-  const statusText = metrics.botPaused
-    ? 'Paused'
-    : metrics.botRunning
-      ? metrics.currentStatus || 'Running'
-      : 'Ready';
+  const statusText = metrics.botStopping
+    ? 'Stopping...'
+    : metrics.botPaused
+      ? 'Paused'
+      : metrics.botRunning
+        ? metrics.currentStatus || 'Running'
+        : 'Ready';
 
   const content = (
     <div className="flex flex-col justify-between h-full">

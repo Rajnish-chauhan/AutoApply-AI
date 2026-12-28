@@ -8,11 +8,13 @@ export function TopNavbar({ aiStatus, metrics, onOpenMobileNav }) {
   const dailyCap = metrics.dailyApplyCap ?? 25;
   const progressPct = dailyCap > 0 ? Math.min(100, Math.round((appliedToday / dailyCap) * 100)) : 0;
 
-  const browserStateLabel = metrics.botPaused
-    ? 'Paused'
-    : metrics.botRunning
-      ? 'Active'
-      : 'Idle';
+  const browserStateLabel = metrics.botStopping
+    ? 'Stopping...'
+    : metrics.botPaused
+      ? 'Paused'
+      : metrics.botRunning
+        ? 'Active'
+        : 'Idle';
 
   const cleanAiLabel = (aiStatus?.statusText || 'Checking AI...')
     .replace(/\u2022/g, '·')
@@ -48,11 +50,13 @@ export function TopNavbar({ aiStatus, metrics, onOpenMobileNav }) {
         <div className="hidden sm:inline-flex items-center gap-2 rounded-md border border-zinc-800/80 bg-zinc-900/40 px-2.5 py-1 text-xs text-zinc-400">
           <span
             className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-              metrics.botPaused
-                ? 'bg-amber-400'
-                : metrics.botRunning
-                  ? 'bg-emerald-400 animate-pulse'
-                  : 'bg-zinc-400'
+              metrics.botStopping
+                ? 'bg-amber-400 animate-pulse'
+                : metrics.botPaused
+                  ? 'bg-amber-400'
+                  : metrics.botRunning
+                    ? 'bg-emerald-400 animate-pulse'
+                    : 'bg-zinc-400'
             }`}
           />
           <Globe className="w-3.5 h-3.5 text-zinc-500" />

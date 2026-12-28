@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, Zap, Save, Plus, Eye, EyeOff, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Zap, Save, Plus, Eye, EyeOff, CheckCircle2, AlertCircle } from 'lucide-react';
 import { settingsApi } from '../api/client';
 import { TagChipInput } from '../components/common/TagChipInput';
 import { Button } from '../components/ui/Button';
@@ -15,13 +15,32 @@ const CLOUD_PRESETS = {
   Groq: { baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
   'Google AI': { baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash' },
   'Anthropic Claude': { baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-4-20250514' },
+  OpenRouter: { baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini' },
   'Custom Endpoint': { baseUrl: 'https://api.openai.com/v1', model: 'custom-model' },
 };
+
+function sanitizeApiKey(raw) {
+  let clean = (raw || '').trim();
+  if ((clean.startsWith('"') && clean.endsWith('"')) || (clean.startsWith("'") && clean.endsWith("'"))) {
+    clean = clean.slice(1, -1).trim();
+  }
+  if (/^Bearer\s+/i.test(clean)) {
+    clean = clean.replace(/^Bearer\s+/i, '').trim();
+  }
+  return clean;
+}
+
+function detectPresetFromKey(cleanKey) {
+  if (cleanKey.startsWith('AIza')) return 'Google AI';
+  if (cleanKey.startsWith('gsk_')) return 'Groq';
+  if (cleanKey.startsWith('sk-ant-')) return 'Anthropic Claude';
+  if (cleanKey.startsWith('sk-or-')) return 'OpenRouter';
+  return null;
+}
 
 export function SettingsPage({ refreshAll }) {
   const toast = useToast();
   const [form, setForm] = useState(null);
-  const [ollamaModels, setOllamaModels] = useState([]);
   const [locations, setLocations] = useState({});
   const [country, setCountry] = useState('India');
   const [stateName, setStateName] = useState('All States');
@@ -31,18 +50,16 @@ export function SettingsPage({ refreshAll }) {
   const [showCloudSecret, setShowCloudSecret] = useState(false);
 
   const [saving, setSaving] = useState(false);
-  const [refreshingModels, setRefreshingModels] = useState(false);
   const [testingOllama, setTestingOllama] = useState(false);
   const [testingCloud, setTestingCloud] = useState(false);
   const [testBanner, setTestBanner] = useState(null);
 
   useEffect(() => {
     let active = true;
-    Promise.all([settingsApi.get(), settingsApi.getOllamaModels(), settingsApi.getLocations()])
-      .then(([s, models, locTree]) => {
+    Promise.all([settingsApi.get(), settingsApi.getLocations()])
+      .then(([s, locTree]) => {
         if (!active) return;
         setForm(s);
-        setOllamaModels(models);
         setLocations(locTree);
         const countries = Object.keys(locTree);
         if (countries.length > 0) {
@@ -69,37 +86,52 @@ export function SettingsPage({ refreshAll }) {
     );
   }
 
-  const refreshModels = async () => {
-    setRefreshingModels(true);
-    try {
-      const models = await settingsApi.getOllamaModels(form.ollamaBaseUrl?.trim());
-      setOllamaModels(models);
-      if (models.length > 0 && !form.ollamaModel?.trim()) {
-        setForm({ ...form, ollamaModel: models[0] });
-      }
-      if (models.length > 0) {
-        toast.success(`Found ${models.length} local Ollama model(s)`);
-      } else {
-        toast.error('No Ollama models found', 'Check that Ollama is running at the configured Base URL.');
-      }
-    } catch (err) {
-      toast.error('Could not reach Ollama', err.message);
-    } finally {
-      setRefreshingModels(false);
+  const persistForm = async (formOverride = form, clearSecrets = true) => {
+    const dailyApplyCap = formOverride.dailyApplyCap === '' ? 25 : Number(formOverride.dailyApplyCap);
+    const minDelaySeconds = formOverride.minDelaySeconds === '' ? 15 : Number(formOverride.minDelaySeconds);
+    const maxDelaySeconds = formOverride.maxDelaySeconds === '' ? 45 : Number(formOverride.maxDelaySeconds);
+    const minScore = formOverride.minScore === '' ? 70 : Number(formOverride.minScore);
+    const maxJobsPerQuery = formOverride.maxJobsPerQuery === '' ? 10 : Number(formOverride.maxJobsPerQuery);
+
+    const cleanKey = sanitizeApiKey(cloudKeyInput);
+    const saved = await settingsApi.save({
+      ...formOverride,
+      ollamaBaseUrl: formOverride.ollamaBaseUrl?.trim() || 'http://127.0.0.1:11434',
+      ollamaModel: formOverride.ollamaModel?.trim() || 'qwen2.5-coder:7b',
+      cloudAiBaseUrl: formOverride.cloudAiBaseUrl?.trim() || '',
+      cloudAiModel: formOverride.cloudAiModel?.trim() || '',
+      cloudAiUsername: formOverride.cloudAiUsername?.trim() || '',
+      dailyApplyCap,
+      minDelaySeconds,
+      maxDelaySeconds,
+      minScore,
+      maxJobsPerQuery,
+      cloudAiApiKey: cleanKey,
+      cloudAiPassword: cloudPassInput,
+    });
+    setForm(saved);
+    if (clearSecrets) {
+      setCloudKeyInput('');
+      setCloudPassInput('');
     }
+    await refreshAll();
+    return saved;
   };
 
   const handleTestOllama = async () => {
     setTestingOllama(true);
     setTestBanner(null);
+    const targetUrl = form.ollamaBaseUrl?.trim() || 'http://127.0.0.1:11434';
+    const targetModel = form.ollamaModel?.trim() || 'qwen2.5-coder:7b';
     try {
       const res = await settingsApi.testOllamaConnection({
-        baseUrl: form.ollamaBaseUrl,
-        model: form.ollamaModel,
+        baseUrl: targetUrl,
+        model: targetModel,
       });
       setTestBanner({ ok: res.success, text: res.message });
       if (res.success) {
-        toast.success('Ollama connected', res.message);
+        await persistForm({ ...form, aiProvider: 'local', ollamaBaseUrl: targetUrl, ollamaModel: targetModel }, false);
+        toast.success('Ollama active', res.message);
       } else {
         toast.error('Ollama test failed', res.message);
       }
@@ -123,22 +155,47 @@ export function SettingsPage({ refreshAll }) {
     });
   };
 
+  const handleCloudKeyChange = (rawVal) => {
+    setCloudKeyInput(rawVal);
+    const clean = sanitizeApiKey(rawVal);
+    const detected = detectPresetFromKey(clean);
+    if (detected && form.cloudAiPreset === 'OpenAI / ChatGPT' && detected !== form.cloudAiPreset) {
+      const p = CLOUD_PRESETS[detected];
+      setForm({
+        ...form,
+        cloudAiPreset: detected,
+        cloudAiBaseUrl: p.baseUrl,
+        cloudAiModel: p.model,
+      });
+      toast.info(`Switched preset to ${detected}`, `Updated endpoint & model to match API key.`);
+    }
+  };
+
   const handleTestCloud = async () => {
+    const cleanKey = sanitizeApiKey(cloudKeyInput);
+    if (form.cloudAiAuthType !== 'user_pass' && !cleanKey && !form.hasCloudApiKey) {
+      const msg = 'Enter an API key first.';
+      setTestBanner({ ok: false, text: msg });
+      toast.error('API key missing', msg);
+      return;
+    }
+
     setTestingCloud(true);
     setTestBanner(null);
     try {
       const res = await settingsApi.testCloudConnection({
         preset: form.cloudAiPreset,
-        baseUrl: form.cloudAiBaseUrl,
-        model: form.cloudAiModel,
+        baseUrl: form.cloudAiBaseUrl?.trim(),
+        model: form.cloudAiModel?.trim(),
         authType: form.cloudAiAuthType,
-        apiKey: cloudKeyInput,
-        username: form.cloudAiUsername,
+        apiKey: cleanKey,
+        username: form.cloudAiUsername?.trim(),
         password: cloudPassInput,
       });
       setTestBanner({ ok: res.success, text: res.message });
       if (res.success) {
-        toast.success('Cloud AI connected', res.message);
+        await persistForm({ ...form, aiProvider: 'cloud' }, true);
+        toast.success('Cloud AI active', res.message);
       } else {
         toast.error('Connection failed', res.message);
       }
@@ -214,26 +271,8 @@ export function SettingsPage({ refreshAll }) {
 
     setSaving(true);
     try {
-      const saved = await settingsApi.save({
-        ...form,
-        ollamaBaseUrl: form.ollamaBaseUrl?.trim() || 'http://127.0.0.1:11434',
-        ollamaModel: form.ollamaModel?.trim() || 'qwen2.5-coder:7b',
-        cloudAiBaseUrl: form.cloudAiBaseUrl?.trim() || '',
-        cloudAiModel: form.cloudAiModel?.trim() || '',
-        cloudAiUsername: form.cloudAiUsername?.trim() || '',
-        dailyApplyCap,
-        minDelaySeconds,
-        maxDelaySeconds,
-        minScore,
-        maxJobsPerQuery,
-        cloudAiApiKey: cloudKeyInput.trim(),
-        cloudAiPassword: cloudPassInput,
-      });
-      setForm(saved);
-      setCloudKeyInput('');
-      setCloudPassInput('');
-      toast.success('Settings saved', 'AI provider and search preferences updated.');
-      await refreshAll();
+      await persistForm(form, true);
+      toast.success('Settings saved');
     } catch (err) {
       toast.error('Failed to save settings', err.response?.data?.detail || err.message);
     } finally {
@@ -295,47 +334,19 @@ export function SettingsPage({ refreshAll }) {
                 </Field>
 
                 <Field label="Local Model">
-                  <div className="space-y-2">
-                    <div className="flex gap-2">
-                      <Input
-                        type="text"
-                        value={form.ollamaModel || ''}
-                        onChange={(e) => setForm({ ...form, ollamaModel: e.target.value })}
-                        placeholder="e.g. qwen2.5-coder:7b"
-                        className="flex-1"
-                      />
-                      <Button variant="outline" loading={refreshingModels} onClick={refreshModels}>
-                        <RefreshCw className="w-3.5 h-3.5" />
-                        Refresh
-                      </Button>
-                    </div>
-                    {ollamaModels.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[11px] text-zinc-500">Installed:</span>
-                        {ollamaModels.map((modelTag) => (
-                          <button
-                            key={modelTag}
-                            type="button"
-                            onClick={() => setForm({ ...form, ollamaModel: modelTag })}
-                            className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
-                              form.ollamaModel === modelTag
-                                ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
-                                : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
-                            }`}
-                          >
-                            {modelTag}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                  <Input
+                    type="text"
+                    value={form.ollamaModel || ''}
+                    onChange={(e) => setForm({ ...form, ollamaModel: e.target.value })}
+                    placeholder="qwen2.5-coder:7b"
+                  />
                 </Field>
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
                 <Button variant="secondary" loading={testingOllama} onClick={handleTestOllama}>
                   <Zap className="w-3.5 h-3.5" />
-                  Test Ollama Connection
+                  Test Connection
                 </Button>
               </div>
             </div>
@@ -400,8 +411,8 @@ export function SettingsPage({ refreshAll }) {
                     <Input
                       type={showCloudSecret ? 'text' : 'password'}
                       value={cloudKeyInput}
-                      onChange={(e) => setCloudKeyInput(e.target.value)}
-                      placeholder={form.hasCloudApiKey ? 'Leave blank to keep saved key...' : 'sk-...'}
+                      onChange={(e) => handleCloudKeyChange(e.target.value)}
+                      placeholder={form.hasCloudApiKey ? 'Leave blank to keep saved key...' : 'Paste API key...'}
                       className="pr-10"
                     />
                     <button
@@ -443,7 +454,7 @@ export function SettingsPage({ refreshAll }) {
 
               <Button variant="secondary" loading={testingCloud} onClick={handleTestCloud}>
                 <Zap className="w-3.5 h-3.5" />
-                Test Cloud Connection
+                Test Connection
               </Button>
             </div>
           )}

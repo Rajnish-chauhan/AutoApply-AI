@@ -14,6 +14,7 @@ const DEFAULT_METRICS = {
   dailyApplyCap: 25,
   botRunning: false,
   botPaused: false,
+  botStopping: false,
   currentStatus: 'Idle',
   platforms: { Indeed: 0, Naukri: 0, LinkedIn: 0, 'Web Search': 0 },
 };
@@ -70,6 +71,7 @@ export function useBotStream() {
           ...prev,
           botRunning: parsed.running ?? prev.botRunning,
           botPaused: parsed.paused ?? prev.botPaused,
+          botStopping: parsed.stopping ?? false,
           currentStatus: parsed.status ?? prev.currentStatus,
         }));
       } catch {
