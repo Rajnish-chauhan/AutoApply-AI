@@ -113,7 +113,7 @@ public class PlaywrightBrowserManager {
                 botLogService.warn("AUTH", "ACTION REQUIRED: Please sign in to Indeed in the browser window.");
                 while (stateHolder.isBotRunning() && !page.isClosed()) {
                     if (page.url().contains("secure.indeed.com") || page.locator("a:has-text('Sign in')").count() > 0) {
-                        sleepSeconds(2);
+                        sleepWhileRunning(2);
                         continue;
                     }
                     break;
@@ -156,7 +156,7 @@ public class PlaywrightBrowserManager {
                     botLogService.warn("AUTH", "ACTION REQUIRED: Please log in to Naukri in the browser window.");
                     while (stateHolder.isBotRunning() && !page.isClosed()) {
                         if (page.url().contains("nlogin/login") || page.locator("a#login_Layer").count() > 0) {
-                            sleepSeconds(2);
+                            sleepWhileRunning(2);
                             continue;
                         }
                         break;
@@ -209,7 +209,7 @@ public class PlaywrightBrowserManager {
                     botLogService.warn("AUTH", "ACTION REQUIRED: Please log in to LinkedIn in the browser window.");
                     while (stateHolder.isBotRunning() && !page.isClosed()) {
                         if (!page.url().contains("feed")) {
-                            sleepSeconds(2);
+                            sleepWhileRunning(2);
                         } else {
                             break;
                         }
@@ -223,6 +223,33 @@ public class PlaywrightBrowserManager {
             }
         } catch (Exception e) {
             botLogService.warn("AUTH", "LinkedIn auth verification failed: " + e.getMessage());
+        }
+    }
+
+    public void sleepWhileRunning(int seconds) {
+        long deadline = System.currentTimeMillis() + Math.max(0, seconds) * 1000L;
+        while (stateHolder.isBotRunning()) {
+            while (stateHolder.isBotPaused() && stateHolder.isBotRunning()) {
+                try {
+                    Thread.sleep(250L);
+                } catch (InterruptedException e) {
+                    Thread.interrupted();
+                    if (!stateHolder.isBotRunning()) {
+                        return;
+                    }
+                }
+            }
+            if (!stateHolder.isBotRunning() || System.currentTimeMillis() >= deadline) {
+                return;
+            }
+            try {
+                Thread.sleep(Math.min(250L, Math.max(1L, deadline - System.currentTimeMillis())));
+            } catch (InterruptedException e) {
+                Thread.interrupted();
+                if (!stateHolder.isBotRunning()) {
+                    return;
+                }
+            }
         }
     }
 

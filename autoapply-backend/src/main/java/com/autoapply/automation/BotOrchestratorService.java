@@ -49,41 +49,49 @@ public class BotOrchestratorService {
     }
 
     public boolean startBot() {
-        if (!stateHolder.compareAndSetRunning(false, true)) {
+        if (stateHolder.isBotStopping() || !stateHolder.compareAndSetRunning(false, true)) {
             return false;
         }
         stateHolder.setBotPaused(false);
+        stateHolder.setBotStopping(false);
         stateHolder.setCurrentStatus("Initializing Browser");
-        botLogService.broadcastStatus(Map.of("running", true, "paused", false, "status", "Initializing Browser"));
+        botLogService.broadcastStatus(Map.of("running", true, "paused", false, "stopping", false, "status", "Initializing Browser"));
 
         Thread.ofVirtual().name("autoapply-bot-main").start(this::runBotLoop);
         return true;
     }
 
     public boolean togglePause() {
-        if (!stateHolder.isBotRunning()) {
+        if (!stateHolder.isBotRunning() || stateHolder.isBotStopping()) {
             return false;
         }
         boolean next = !stateHolder.isBotPaused();
         stateHolder.setBotPaused(next);
-        stateHolder.setCurrentStatus(next ? "Paused" : "Applying (Concurrently)");
+        stateHolder.setCurrentStatus(next ? "Paused" : "Applying (Playwright Safe Loop)");
         botLogService.info("BOT", next ? "Bot paused by user." : "Bot resumed by user.");
         botLogService.broadcastStatus(Map.of(
                 "running", stateHolder.isBotRunning(),
                 "paused", next,
+                "stopping", false,
                 "status", stateHolder.getCurrentStatus()));
         return next;
     }
 
     public void stopBot() {
+        if (!stateHolder.isBotRunning() && !stateHolder.isBotStopping()) {
+            return;
+        }
+        stateHolder.setBotStopping(true);
         stateHolder.setBotRunning(false);
         stateHolder.setBotPaused(false);
         stateHolder.setCurrentStatus("Stopping...");
         botLogService.info("BOT", "Stop command triggered.");
-        botLogService.broadcastStatus(Map.of("running", false, "paused", false, "status", "Stopping..."));
+        botLogService.broadcastStatus(Map.of("running", false, "paused", false, "stopping", true, "status", "Stopping..."));
+        stateHolder.interruptBotThread();
     }
 
     private void runBotLoop() {
+        stateHolder.setBotThread(Thread.currentThread());
         botLogService.info("BOT", "Starting autoapply-job Autonomous Job Bot Loop...");
         jobApplicationService.warmUrlCache();
 
@@ -118,7 +126,7 @@ public class BotOrchestratorService {
 
             if (stateHolder.isBotRunning()) {
                 stateHolder.setCurrentStatus("Applying (Playwright Safe Loop)");
-                botLogService.broadcastStatus(Map.of("running", true, "paused", false, "status", "Applying (Playwright Safe Loop)"));
+                botLogService.broadcastStatus(Map.of("running", true, "paused", false, "stopping", false, "status", "Applying (Playwright Safe Loop)"));
 
                 if (platformPages.containsKey("Indeed") && stateHolder.isBotRunning()) {
                     drainApprovedJobsOnOwnerThread(context);
@@ -139,14 +147,21 @@ public class BotOrchestratorService {
                 drainApprovedJobsOnOwnerThread(context);
             }
         } catch (Exception e) {
-            botLogService.error("BOT", "Fatal error in browser loop: " + e.getMessage());
+            if (stateHolder.isBotRunning()) {
+                botLogService.error("BOT", "Fatal error in browser loop: " + e.getMessage());
+            } else {
+                botLogService.info("BOT", "Browser session closed cleanly.");
+            }
         } finally {
+            Thread.interrupted();
+            stateHolder.setBotThread(null);
             stateHolder.setActiveBrowserContext(null);
             stateHolder.setBotRunning(false);
             stateHolder.setBotPaused(false);
+            stateHolder.setBotStopping(false);
             stateHolder.setCurrentStatus("Idle");
             botLogService.info("BOT", "Job Bot Stopped.");
-            botLogService.broadcastStatus(Map.of("running", false, "paused", false, "status", "Idle"));
+            botLogService.broadcastStatus(Map.of("running", false, "paused", false, "stopping", false, "status", "Idle"));
         }
     }
 

@@ -14,9 +14,11 @@ public class BotStateHolder {
 
     private final AtomicBoolean botRunning = new AtomicBoolean(false);
     private final AtomicBoolean botPaused = new AtomicBoolean(false);
+    private final AtomicBoolean botStopping = new AtomicBoolean(false);
     private final AtomicBoolean trackerRunning = new AtomicBoolean(false);
     private final AtomicReference<String> currentStatus = new AtomicReference<>("Idle");
     private final AtomicReference<BrowserContext> activeBrowserContext = new AtomicReference<>();
+    private volatile Thread botThread;
 
     public boolean isBotRunning() {
         return botRunning.get();
@@ -36,6 +38,25 @@ public class BotStateHolder {
 
     public void setBotPaused(boolean paused) {
         botPaused.set(paused);
+    }
+
+    public boolean isBotStopping() {
+        return botStopping.get();
+    }
+
+    public void setBotStopping(boolean stopping) {
+        botStopping.set(stopping);
+    }
+
+    public void setBotThread(Thread thread) {
+        this.botThread = thread;
+    }
+
+    public void interruptBotThread() {
+        Thread t = this.botThread;
+        if (t != null) {
+            t.interrupt();
+        }
     }
 
     public String getCurrentStatus() {

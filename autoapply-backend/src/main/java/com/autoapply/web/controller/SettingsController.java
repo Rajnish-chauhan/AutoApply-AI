@@ -130,7 +130,9 @@ public class SettingsController {
             String reply = aiClientFactory.testOllamaConnection(baseUrl, model);
             return Map.of("success", true, "message", "Ollama (" + model + ") is connected and responding.", "reply", reply);
         } catch (Exception e) {
-            return Map.of("success", false, "message", "Ollama test failed: " + e.getMessage());
+            String detail = extractRootCauseMessage(e);
+            botLogService.warn("AI", "Ollama test failed (" + model + "): " + detail);
+            return Map.of("success", false, "message", "Ollama test failed: " + detail);
         }
     }
 
@@ -149,9 +151,11 @@ public class SettingsController {
         try {
             String reply = aiClientFactory.testCloudConnection(
                     req.preset(), req.baseUrl(), req.model(), req.authType(), apiKey, username, password);
-            return Map.of("success", true, "message", "Cloud AI (" + req.model() + ") connected successfully!", "reply", reply);
+            return Map.of("success", true, "message", "Cloud AI (" + req.model() + ") connected and active.", "reply", reply);
         } catch (Exception e) {
-            return Map.of("success", false, "message", "Cloud AI test failed: " + e.getMessage());
+            String detail = extractRootCauseMessage(e);
+            botLogService.warn("AI", "Cloud AI test failed (" + req.preset() + " / " + req.model() + "): " + detail);
+            return Map.of("success", false, "message", "Cloud AI test failed: " + detail);
         }
     }
 
@@ -162,6 +166,18 @@ public class SettingsController {
 
     private String trimOrDefault(String value, String fallback) {
         return (value == null || value.isBlank()) ? fallback : value.trim();
+    }
+
+    private String extractRootCauseMessage(Throwable t) {
+        Throwable cur = t;
+        String best = t != null && t.getMessage() != null ? t.getMessage() : "Connection failed";
+        while (cur != null && cur.getCause() != null && cur.getCause() != cur) {
+            cur = cur.getCause();
+            if (cur.getMessage() != null && !cur.getMessage().isBlank()) {
+                best = cur.getMessage();
+            }
+        }
+        return best;
     }
 
     public record SettingsResponse(

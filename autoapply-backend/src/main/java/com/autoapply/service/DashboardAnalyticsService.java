@@ -35,6 +35,10 @@ public class DashboardAnalyticsService {
     }
 
     public DashboardMetrics getMetrics(boolean botRunning, boolean botPaused, String currentStatus) {
+        return getMetrics(botRunning, botPaused, false, currentStatus);
+    }
+
+    public DashboardMetrics getMetrics(boolean botRunning, boolean botPaused, boolean botStopping, String currentStatus) {
         long applied = jobApplicationRepository.countByStatusIn(List.of("Applied", "Manual Approval Apply"));
         long skipped = jobApplicationRepository.countByStatusIn(List.of("Skipped", "Rejected", "Manual User Disapproval"));
         long suggested = jobApplicationRepository.countByStatus("Suggested");
@@ -78,6 +82,7 @@ public class DashboardAnalyticsService {
                 settings.getDailyApplyCap(),
                 botRunning,
                 botPaused,
+                botStopping,
                 currentStatus,
                 platforms
         );
@@ -127,6 +132,7 @@ public class DashboardAnalyticsService {
             int dailyApplyCap,
             boolean botRunning,
             boolean botPaused,
+            boolean botStopping,
             String currentStatus,
             Map<String, Long> platforms) {
     }

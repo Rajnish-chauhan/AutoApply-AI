@@ -40,6 +40,7 @@ public class DashboardController {
         return analyticsService.getMetrics(
                 stateHolder.isBotRunning(),
                 stateHolder.isBotPaused(),
+                stateHolder.isBotStopping(),
                 stateHolder.getCurrentStatus());
     }
 
@@ -67,18 +68,32 @@ public class DashboardController {
     @PostMapping("/bot/start")
     public Map<String, Object> startBot() {
         boolean started = botOrchestratorService.startBot();
-        return Map.of("started", started, "running", stateHolder.isBotRunning(), "status", stateHolder.getCurrentStatus());
+        return Map.of(
+                "started", started,
+                "running", stateHolder.isBotRunning(),
+                "paused", stateHolder.isBotPaused(),
+                "stopping", stateHolder.isBotStopping(),
+                "status", stateHolder.getCurrentStatus());
     }
 
     @PostMapping("/bot/pause")
     public Map<String, Object> pauseBot() {
         boolean paused = botOrchestratorService.togglePause();
-        return Map.of("paused", paused, "running", stateHolder.isBotRunning(), "status", stateHolder.getCurrentStatus());
+        return Map.of(
+                "paused", paused,
+                "running", stateHolder.isBotRunning(),
+                "stopping", stateHolder.isBotStopping(),
+                "status", stateHolder.getCurrentStatus());
     }
 
     @PostMapping("/bot/stop")
     public Map<String, Object> stopBot() {
         botOrchestratorService.stopBot();
-        return Map.of("stopped", true, "running", stateHolder.isBotRunning(), "status", stateHolder.getCurrentStatus());
+        return Map.of(
+                "stopped", true,
+                "running", stateHolder.isBotRunning(),
+                "paused", stateHolder.isBotPaused(),
+                "stopping", stateHolder.isBotStopping(),
+                "status", stateHolder.getCurrentStatus());
     }
 }

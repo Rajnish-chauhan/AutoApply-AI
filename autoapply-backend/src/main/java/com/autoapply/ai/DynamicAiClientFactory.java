@@ -107,11 +107,22 @@ public class DynamicAiClientFactory {
         String baseUrl = ensureUrlScheme(rawBaseUrl, "https://api.openai.com/v1", "https://");
         String modelName = (rawModel == null || rawModel.isBlank()) ? "gpt-4o-mini" : rawModel.trim();
         String presetLower = preset == null ? "" : preset.toLowerCase();
+        String cleanKey = sanitizeApiKey(apiKey);
+        boolean useBasicAuth = "user_pass".equalsIgnoreCase(authType)
+                || (username != null && !username.isBlank() && password != null && !password.isBlank()
+                && cleanKey.isBlank());
 
-        // 1. Google Gemini via Spring AI Google GenAI starter
-        if (baseUrl.contains("generativelanguage.googleapis.com") || presetLower.contains("google")) {
+        if (!useBasicAuth && cleanKey.isBlank()) {
+            throw new IllegalArgumentException("API key is empty. Please enter a valid API key.");
+        }
+
+        // 1. Google Gemini native SDK via Spring AI Google GenAI starter (skip when using /openai compat URL)
+        boolean isGoogleNative = !baseUrl.contains("/openai")
+                && (baseUrl.contains("generativelanguage.googleapis.com") || presetLower.contains("google"));
+        if (isGoogleNative) {
             Client genAiClient = Client.builder()
-                    .apiKey(apiKey != null ? apiKey.trim() : "")
+                    .apiKey(cleanKey)
+                    .vertexAI(false)
                     .httpOptions(HttpOptions.builder().timeout((int) AI_READ_TIMEOUT.toMillis()).build())
                     .build();
             GoogleGenAiChatOptions options = GoogleGenAiChatOptions.builder()
@@ -124,11 +135,12 @@ public class DynamicAiClientFactory {
                     .build();
         }
 
-        // 2. Anthropic Claude via Spring AI Anthropic starter
+        // 2. Anthropic Claude via Spring AI Anthropic starter (pass both x-api-key header and apiKey)
         if (baseUrl.contains("anthropic.com") || presetLower.contains("anthropic")) {
             AnthropicChatOptions options = AnthropicChatOptions.builder()
                     .baseUrl(baseUrl)
-                    .apiKey(apiKey != null ? apiKey.trim() : "")
+                    .apiKey(cleanKey)
+                    .customHeaders(Map.of("x-api-key", cleanKey))
                     .model(modelName)
                     .maxTokens(1024)
                     .timeout(AI_READ_TIMEOUT)
@@ -139,15 +151,11 @@ public class DynamicAiClientFactory {
         }
 
         // 3. DeepSeek native via Spring AI DeepSeek starter (when using API Key)
-        boolean useBasicAuth = "user_pass".equalsIgnoreCase(authType)
-                || (username != null && !username.isBlank() && password != null && !password.isBlank()
-                && (apiKey == null || apiKey.isBlank()));
-
         if (!useBasicAuth && (baseUrl.contains("api.deepseek.com") || presetLower.contains("deepseek"))) {
             String dsBaseUrl = baseUrl.endsWith("/v1") ? baseUrl.substring(0, baseUrl.length() - 3) : baseUrl;
             DeepSeekApi deepSeekApi = DeepSeekApi.builder()
                     .baseUrl(dsBaseUrl)
-                    .apiKey(apiKey != null ? apiKey.trim() : "")
+                    .apiKey(cleanKey)
                     .restClientBuilder(createRestClientBuilder(AI_READ_TIMEOUT))
                     .build();
             DeepSeekChatOptions options = DeepSeekChatOptions.builder()
@@ -160,7 +168,7 @@ public class DynamicAiClientFactory {
                     .build();
         }
 
-        // 4. OpenAI, Groq, and any Custom OpenAI-compatible REST endpoint (Bearer or Basic Auth)
+        // 4. OpenAI, Groq, OpenRouter, Gemini OpenAI-compat, and Custom OpenAI-compatible REST endpoints
         OpenAiChatOptions.Builder optBuilder = OpenAiChatOptions.builder()
                 .baseUrl(normalizeOpenAiBaseUrl(baseUrl))
                 .model(modelName)
@@ -174,7 +182,7 @@ public class DynamicAiClientFactory {
             optBuilder.apiKey("basic-auth-header");
             optBuilder.customHeaders(Map.of("Authorization", "Basic " + token));
         } else {
-            optBuilder.apiKey(apiKey != null ? apiKey.trim() : "");
+            optBuilder.apiKey(cleanKey);
         }
 
         return OpenAiChatModel.builder()
@@ -200,12 +208,17 @@ public class DynamicAiClientFactory {
                 return content != null ? content.trim() : "";
             } catch (Exception e) {
                 lastEx = e;
+                boolean interrupted = Thread.currentThread().isInterrupted()
+                        || (e.getMessage() != null && e.getMessage().toLowerCase().contains("interrupted"));
+                if (interrupted) {
+                    return "AI Service unavailable: interrupted";
+                }
                 if (attempt < MAX_RETRIES) {
                     try {
                         Thread.sleep(2000L * (attempt + 1));
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
-                        break;
+                        return "AI Service unavailable: interrupted";
                     }
                 }
             }
@@ -253,11 +266,34 @@ public class DynamicAiClientFactory {
         return RestClient.builder().requestFactory(requestFactory);
     }
 
-    private String normalizeOpenAiBaseUrl(String baseUrl) {
-        if (baseUrl.endsWith("/chat/completions")) {
-            return baseUrl.substring(0, baseUrl.length() - "/chat/completions".length());
+    private String sanitizeApiKey(String rawKey) {
+        if (rawKey == null) {
+            return "";
         }
-        return baseUrl;
+        String key = rawKey.trim();
+        if ((key.startsWith("\"") && key.endsWith("\"")) || (key.startsWith("'") && key.endsWith("'"))) {
+            if (key.length() >= 2) {
+                key = key.substring(1, key.length() - 1).trim();
+            }
+        }
+        if (key.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            key = key.substring(7).trim();
+        }
+        return key;
+    }
+
+    private String normalizeOpenAiBaseUrl(String baseUrl) {
+        String clean = baseUrl;
+        if (clean.endsWith("/chat/completions")) {
+            clean = clean.substring(0, clean.length() - "/chat/completions".length());
+        }
+        clean = clean.replaceAll("/+$", "");
+        if ((clean.equals("https://api.openai.com")
+                || clean.equals("https://api.groq.com/openai")
+                || clean.equals("https://openrouter.ai/api"))) {
+            clean = clean + "/v1";
+        }
+        return clean;
     }
 
     private String ensureUrlScheme(String rawUrl, String defaultUrl, String defaultScheme) {

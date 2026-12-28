@@ -60,7 +60,14 @@ public class PlatformCrawlerService {
 
     public void checkPause() {
         while (stateHolder.isBotPaused() && stateHolder.isBotRunning()) {
-            PlaywrightBrowserManager.sleepSeconds(1);
+            try {
+                Thread.sleep(250L);
+            } catch (InterruptedException e) {
+                Thread.interrupted();
+                if (!stateHolder.isBotRunning()) {
+                    return;
+                }
+            }
         }
     }
 
@@ -78,12 +85,15 @@ public class PlatformCrawlerService {
     }
 
     public void humanDelay() {
+        if (!stateHolder.isBotRunning()) {
+            return;
+        }
         SearchSettings settings = configurationService.getOrCreateSettings();
         int minD = Math.max(1, settings.getMinDelaySeconds());
         int maxD = Math.max(minD, settings.getMaxDelaySeconds());
         int delay = ThreadLocalRandom.current().nextInt(minD, maxD + 1);
         botLogService.info("DELAY", "Human emulation delay: waiting " + delay + "s...");
-        PlaywrightBrowserManager.sleepSeconds(delay);
+        browserManager.sleepWhileRunning(delay);
     }
 
     public boolean processJobEvaluation(
@@ -105,6 +115,9 @@ public class PlatformCrawlerService {
         }
 
         AiJobEvaluatorService.JobEvaluationResult eval = aiJobEvaluatorService.evaluateJob(title, descText);
+        if (!stateHolder.isBotRunning()) {
+            return false;
+        }
         jobApplicationService.recordEvaluationToday(eval.isMatch());
         jobApplicationService.archiveScrapedJobToMongo(
                 href, platform, title, company, "", descText, contacts, eval.rawJson());
@@ -396,7 +409,7 @@ public class PlatformCrawlerService {
                     } finally {
                         descPage.close();
                     }
-                    PlaywrightBrowserManager.sleepSeconds(ThreadLocalRandom.current().nextInt(3, 8));
+                    browserManager.sleepWhileRunning(ThreadLocalRandom.current().nextInt(3, 8));
                 }
             }
         }
@@ -486,7 +499,7 @@ public class PlatformCrawlerService {
                     } catch (Exception e) {
                         botLogService.warn("LINKEDIN", "Card processing error: " + e.getMessage());
                     }
-                    PlaywrightBrowserManager.sleepSeconds(ThreadLocalRandom.current().nextInt(3, 6));
+                    browserManager.sleepWhileRunning(ThreadLocalRandom.current().nextInt(3, 6));
                 }
             }
         }
@@ -532,6 +545,7 @@ public class PlatformCrawlerService {
         botLogService.info("AUTOFILL", "Waiting up to " + waitSeconds + "s for form completion...");
         int checks = waitSeconds / 3;
         for (int i = 0; i < checks; i++) {
+            checkPause();
             if (!stateHolder.isBotRunning() || page.isClosed()) break;
             try {
                 if (page.locator("button:has-text('Submit'), button:has-text('Send application')").count() == 0) {
@@ -539,7 +553,7 @@ public class PlatformCrawlerService {
                 }
             } catch (Exception ignored) {
             }
-            PlaywrightBrowserManager.sleepSeconds(3);
+            browserManager.sleepWhileRunning(3);
         }
     }
 
