@@ -1,0 +1,86 @@
+spring:
+  application:
+    name: jobpilot-ai
+
+  threads:
+    virtual:
+      enabled: true
+
+  # Primary PostgreSQL JPA Datasource (Candidate Profiles, Settings, Jobs, Approvals, Credentials)
+  datasource:
+    postgres:
+      url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:jobpilot_core}
+      username: ${POSTGRES_USER:jobpilot}
+      password: ${POSTGRES_PASSWORD:jobpilot_secret}
+      driver-class-name: org.postgresql.Driver
+      hikari:
+        pool-name: JobPilotPostgresPool
+        maximum-pool-size: 10
+
+    # Secondary MySQL JPA Datasource (Recruiter CRM, SMTP Outreach Ledger, Daily Analytics)
+    mysql:
+      url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DB:jobpilot_outreach}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      username: ${MYSQL_USER:jobpilot}
+      password: ${MYSQL_PASSWORD:jobpilot_secret}
+      driver-class-name: com.mysql.cj.jdbc.Driver
+      hikari:
+        pool-name: JobPilotMysqlPool
+        maximum-pool-size: 8
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+
+  # MongoDB Document Store (Parsed Resumes, Scraped JDs, AI Chat History, Operation Logs)
+  mongodb:
+    uri: ${MONGO_URI:mongodb://localhost:27017/jobpilot_docs}
+
+  # Redis Cache, Safety Rate Limiter, URL Deduplication & Pub/Sub
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+
+  # Disable static single-provider ChatModel auto-config so DynamicAiClientFactory switches Ollama/Cloud live
+  ai:
+    model:
+      chat: none
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://127.0.0.1:11434}
+      chat:
+        options:
+          model: ${OLLAMA_MODEL:qwen2.5:7b}
+
+  servlet:
+    multipart:
+      max-file-size: 15MB
+      max-request-size: 15MB
+
+server:
+  port: ${SERVER_PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+jobpilot:
+  crypto:
+    secret: ${JOBPILOT_CRYPTO_SECRET:jobpilot-default-dev-32byte-key!!}
+  storage:
+    resumes-dir: ${RESUMES_DIR:./tailored_resumes}
+    uploads-dir: ${UPLOADS_DIR:./uploads}
+    screenshots-dir: ${SCREENSHOTS_DIR:./screenshots}
+    browser-profile-dir: ${BROWSER_PROFILE_DIR:${user.home}/edge-debug-profile}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
