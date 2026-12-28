@@ -32,8 +32,14 @@ public class FormAutofillerService {
     }
 
     private static final List<VaultRule> VAULT_RULES = List.of(
-            new VaultRule(List.of("full name", "your name", "candidate name", "applicant name", "first name", "last name"),
+            new VaultRule(List.of("first name", "given name"),
+                    p -> extractFirstName(p.getFullName()), ""),
+            new VaultRule(List.of("last name", "surname", "family name"),
+                    p -> extractLastName(p.getFullName()), ""),
+            new VaultRule(List.of("full name", "your name", "candidate name", "applicant name"),
                     CandidateProfile::getFullName, ""),
+            new VaultRule(List.of("country code", "dial code", "phone code"),
+                    CandidateProfile::getCountryCode, "+91"),
             new VaultRule(List.of("email", "e-mail", "mail address"),
                     CandidateProfile::getEmail, ""),
             new VaultRule(List.of("phone", "mobile", "contact number", "cell"),
@@ -48,7 +54,7 @@ public class FormAutofillerService {
                     p -> p.getQaVault().getExperienceYears(), "1"),
             new VaultRule(List.of("notice period", "notice_period", "joining time"),
                     p -> p.getQaVault().getNoticePeriod(), "Immediate"),
-            new VaultRule(List.of("current ctc", "current salary", "current compensation", "present ctc", "present salary"),
+            new VaultRule(List.of("current/last ctc", "present/last ctc", "last ctc", "current ctc", "current salary", "current compensation", "present ctc", "present salary"),
                     p -> p.getQaVault().getCurrentCtc(), "0"),
             new VaultRule(List.of("expected ctc", "expected salary", "expected compensation", "desired salary", "desired ctc"),
                     p -> p.getQaVault().getExpectedCtc(), "Negotiable"),
@@ -87,8 +93,9 @@ public class FormAutofillerService {
     }
 
     private static final String MODAL_CONTAINER_SELECTOR =
-            "div.jobs-easy-apply-modal:visible, div[data-test-modal-id='easy-apply-modal']:visible, " +
-                    "div.artdeco-modal:visible, div[role='dialog']:visible";
+            "dialog:visible, [data-testid='dialog']:visible, [role='dialog']:visible, " +
+                    "div.jobs-easy-apply-modal:visible, div[data-test-modal-id='easy-apply-modal']:visible, " +
+                    "div.artdeco-modal:visible";
 
     private static final String SUBMIT_BUTTON_SELECTOR =
             "button[aria-label='Submit application']:visible, button[data-easy-apply-submit-button]:visible, " +
@@ -111,7 +118,7 @@ public class FormAutofillerService {
         CandidateProfile profile = configurationService.getOrCreateProfile();
         int filledCount = 0;
         int doubtCount = 0;
-        int maxSteps = 6;
+        int maxSteps = 12;
 
         try {
             if (page == null || page.isClosed()) {
@@ -414,6 +421,14 @@ public class FormAutofillerService {
                         nextBtn.first().scrollIntoViewIfNeeded();
                         nextBtn.first().click();
                         PlaywrightBrowserManager.sleepSeconds(2);
+                        if (recoverInvalidNumericFields(page)) {
+                            Locator retryNext = queryInScope(page, resolveFormScope(page), NEXT_BUTTON_SELECTOR);
+                            if (retryNext.count() > 0) {
+                                retryNext.first().scrollIntoViewIfNeeded();
+                                retryNext.first().click();
+                                PlaywrightBrowserManager.sleepSeconds(2);
+                            }
+                        }
                     } catch (Exception e) {
                         String msg = "Could not advance multi-step form automatically.";
                         addHumanInterventionDoubt(msg, jobTitle, company, jobUrl, platform);
@@ -446,9 +461,19 @@ public class FormAutofillerService {
         try {
             Locator dialogs = page.locator(MODAL_CONTAINER_SELECTOR);
             if (dialogs != null && dialogs.count() > 0) {
+                // First pass: prefer the dialog actively holding Submit/Next controls
+                // (avoids latching onto a secondary nav/jump-menu dialog).
                 for (Locator d : dialogs.all()) {
                     try {
-                        if (d.locator("input, select, textarea, button").count() > 0) {
+                        if (d.locator(SUBMIT_BUTTON_SELECTOR + ", " + NEXT_BUTTON_SELECTOR).count() > 0) {
+                            return d;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+                for (Locator d : dialogs.all()) {
+                    try {
+                        if (d.locator("input:visible, select:visible, textarea:visible").count() > 0) {
                             return d;
                         }
                     } catch (Exception ignored) {
@@ -459,8 +484,15 @@ public class FormAutofillerService {
             if (forms != null && forms.count() > 0) {
                 for (Locator f : forms.all()) {
                     try {
-                        if (f.locator(SUBMIT_BUTTON_SELECTOR + ", " + NEXT_BUTTON_SELECTOR).count() > 0
-                                || f.locator("input:visible, select:visible, textarea:visible").count() > 0) {
+                        if (f.locator(SUBMIT_BUTTON_SELECTOR + ", " + NEXT_BUTTON_SELECTOR).count() > 0) {
+                            return f;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+                for (Locator f : forms.all()) {
+                    try {
+                        if (f.locator("input:visible, select:visible, textarea:visible").count() > 0) {
                             return f;
                         }
                     } catch (Exception ignored) {
@@ -469,7 +501,14 @@ public class FormAutofillerService {
             }
             Locator main = page.locator("main:visible");
             if (main != null && main.count() > 0) {
-                return main.first();
+                Locator mainFirst = main.first();
+                boolean mainHasAction = mainFirst.locator(SUBMIT_BUTTON_SELECTOR + ", " + NEXT_BUTTON_SELECTOR).count() > 0;
+                boolean pageHasAction = page.locator(SUBMIT_BUTTON_SELECTOR + ", " + NEXT_BUTTON_SELECTOR).count() > 0;
+                // If actions rendered outside <main> (React overlay portal without <dialog>/<form>),
+                // return null so queryInScope uses full-page lookup instead of background <main>.
+                if (mainHasAction || !pageHasAction) {
+                    return mainFirst;
+                }
             }
         } catch (Exception ignored) {
         }
@@ -526,10 +565,12 @@ public class FormAutofillerService {
     }
 
     private boolean isNavigationSearchInput(Locator field, String label) {
-        String lowerLabel = label.toLowerCase().trim();
+        String lowerLabel = label == null ? "" : label.toLowerCase().trim();
         if (lowerLabel.equals("what")
                 || lowerLabel.equals("where")
                 || lowerLabel.equals("search")
+                || lowerLabel.equals("language")
+                || lowerLabel.contains("select language")
                 || lowerLabel.startsWith("search jobs")
                 || lowerLabel.startsWith("filter by")
                 || lowerLabel.equals("tap to toggle setting")
@@ -561,7 +602,8 @@ public class FormAutofillerService {
                 return true;
             }
             Boolean insideNav = (Boolean) field.evaluate(
-                    "el => Boolean(el.closest('header, nav, [role=\"search\"], [role=\"banner\"]'))");
+                    "el => Boolean(el.closest('header, nav, [role=\"search\"], [role=\"banner\"]')" +
+                            " || (el.closest('footer') && !el.closest('dialog, [role=\"dialog\"], [data-testid=\"dialog\"], .jobs-easy-apply-modal')))");
             if (Boolean.TRUE.equals(insideNav)) {
                 return true;
             }
@@ -601,13 +643,105 @@ public class FormAutofillerService {
         for (VaultRule rule : VAULT_RULES) {
             for (String pattern : rule.patterns()) {
                 if (lower.contains(pattern)) {
-                    String val = rule.extractor().apply(profile);
+                    String val = profile != null ? rule.extractor().apply(profile) : null;
                     String resolved = (val != null && !val.isBlank()) ? val : rule.fallback();
-                    return resolved.isBlank() ? Optional.empty() : Optional.of(resolved);
+                    if (resolved.isBlank()) {
+                        return Optional.empty();
+                    }
+                    if (pattern.contains("notice") && (lower.contains("remaining days") || lower.contains("in days"))) {
+                        return Optional.of(toNumericString(resolved));
+                    }
+                    return Optional.of(resolved);
                 }
             }
         }
         return Optional.empty();
+    }
+
+    private static String extractFirstName(String fullName) {
+        if (fullName == null || fullName.isBlank()) {
+            return "";
+        }
+        String[] parts = fullName.trim().split("\\s+");
+        return parts[0];
+    }
+
+    private static String extractLastName(String fullName) {
+        if (fullName == null || fullName.isBlank()) {
+            return "";
+        }
+        String[] parts = fullName.trim().split("\\s+", 2);
+        return parts.length > 1 ? parts[1].trim() : parts[0];
+    }
+
+    private static String toNumericString(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "0";
+        }
+        String trimmed = raw.trim();
+        if (trimmed.matches("-?\\d+(\\.\\d+)?")) {
+            return trimmed;
+        }
+        String lower = trimmed.toLowerCase();
+        if (lower.contains("immediate") || lower.contains("now") || lower.contains("none") || lower.contains("nil")) {
+            return "0";
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)").matcher(trimmed);
+        if (m.find()) {
+            String num = m.group(1);
+            if (lower.contains("month")) {
+                try {
+                    return String.valueOf((int) Math.round(Double.parseDouble(num) * 30));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            if (lower.contains("week")) {
+                try {
+                    return String.valueOf((int) Math.round(Double.parseDouble(num) * 7));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            return num;
+        }
+        return "0";
+    }
+
+    private boolean recoverInvalidNumericFields(Page page) {
+        try {
+            Locator activeScope = resolveFormScope(page);
+            Locator inputs = queryInScope(page, activeScope,
+                    "input:visible:not([type='radio']):not([type='checkbox']):not([type='hidden']):not([type='file'])");
+            boolean fixedAny = false;
+            for (Locator input : inputs.all()) {
+                try {
+                    Object hasError = input.evaluate("el => {" +
+                            "if (el.getAttribute('aria-invalid') === 'true') return true;" +
+                            "const descId = el.getAttribute('aria-describedby');" +
+                            "if (descId) {" +
+                            "  const descEl = document.getElementById(descId);" +
+                            "  if (descEl && /invalid|valid number|whole number|decimal|numeric/i.test(descEl.innerText || '')) return true;" +
+                            "}" +
+                            "const parent = el.closest('div, fieldset') || el.parentElement;" +
+                            "return Boolean(parent && /invalid input|valid number|whole number|decimal/i.test(parent.innerText || ''));" +
+                            "}");
+                    if (!Boolean.TRUE.equals(hasError)) {
+                        continue;
+                    }
+                    String current = input.inputValue();
+                    if (current == null || current.isBlank() || current.trim().matches("-?\\d+(\\.\\d+)?")) {
+                        continue;
+                    }
+                    String coerced = toNumericString(current);
+                    input.fill(coerced);
+                    botLogService.info("AUTOFILL", "Coerced field value '" + current + "' -> '" + coerced + "' after numeric validation prompt.");
+                    fixedAny = true;
+                } catch (Exception ignored) {
+                }
+            }
+            return fixedAny;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private String getFieldLabel(Locator field, Page page) {

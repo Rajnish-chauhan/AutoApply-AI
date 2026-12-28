@@ -48,11 +48,13 @@ public class AiFormAnswerService {
                 Form Question: "%s"
 
                 Rules:
-                1. If the question asks for a number (years, salary, etc.), respond with ONLY the number.
-                2. If the question is yes/no, respond with ONLY "Yes" or "No".
-                3. If it's a city/location question, respond with "Open to relocation".
-                4. If you truly cannot determine the answer from the profile, respond with exactly: UNSURE
-                5. Never respond with placeholder text like "N/A" or "Not applicable" - give a real answer or say UNSURE.
+                1. If the question asks for a number (years, salary, notice days, etc.), respond with ONLY the number.
+                2. If the question asks for a self-rating on a scale (e.g. 1 to 10 or 1 to 5), respond with ONLY a single integer inside that scale (such as 7 or 8 for listed skills, or 6 otherwise).
+                3. If the question is yes/no, respond with ONLY "Yes" or "No".
+                4. If it's a city/location question, respond with a concrete city name such as "Bengaluru" or "Noida" (not "Open to relocation").
+                5. Keep short-field answers concise (under 20 characters unless an essay/description is explicitly requested).
+                6. Only respond UNSURE if there is genuinely no reasonable professional default (never for rating scales, yes/no, or standard candidate questions).
+                7. Never respond with placeholder text like "N/A" or "Not applicable" - give a real answer or say UNSURE.
 
                 Answer:
                 """.formatted(

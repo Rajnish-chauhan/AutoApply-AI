@@ -98,4 +98,79 @@ class FormAutofillerServiceTest {
                 anyString(), anyString(), anyString(), anyString(),
                 eq("Approval Needed"), anyString(), isNull(), anyString(), eq("manual_intervention"), isNull());
     }
+
+    @Test
+    void matchesLinkedInSduiFieldsAccurately() {
+        CandidateProfile profile = new CandidateProfile();
+        profile.setFullName("Rajnish Chauhan");
+        profile.setCountryCode("+91");
+        profile.setPhone("8354003243");
+        CandidateQaVault qa = profile.getQaVault();
+        qa.setCurrentCtc("4.5");
+        qa.setNoticePeriod("Immediate");
+
+        assertEquals(Optional.of("Rajnish"), formAutofillerService.matchVault("First name*", profile));
+        assertEquals(Optional.of("Chauhan"), formAutofillerService.matchVault("Last name*", profile));
+        assertEquals(Optional.of("+91"), formAutofillerService.matchVault("Phone country code*", profile));
+        assertEquals(Optional.of("4.5"), formAutofillerService.matchVault("What is your current/last CTC ?", profile));
+        assertEquals(Optional.of("0"), formAutofillerService.matchVault(
+                "Are you an immediate joiner ? If not, please specify your official notice period and remaining days, if serving.",
+                profile));
+
+        qa.setNoticePeriod("15 Days");
+        assertEquals(Optional.of("15 Days"), formAutofillerService.matchVault("Notice Period", profile));
+        assertEquals(Optional.of("15"), formAutofillerService.matchVault("Notice period in days*", profile));
+    }
+
+    @Test
+    void autofillsAndSubmitsLinkedInNativeDialogWithoutFormTag() {
+        CandidateProfile profile = new CandidateProfile();
+        profile.setEmail("rajnish@example.com");
+        profile.setCountryCode("+91");
+        profile.setPhone("8354003243");
+        profile.getQaVault().setNoticePeriod("Immediate");
+        when(configurationService.getOrCreateProfile()).thenReturn(profile);
+
+        Page page = mock(Page.class);
+        when(page.isClosed()).thenReturn(false);
+        when(page.url()).thenReturn("https://www.linkedin.com/jobs/view/4462509397/apply/");
+        when(page.innerText("body")).thenReturn("Apply to Deloitte");
+
+        Locator zeroLoc = mock(Locator.class);
+        lenient().when(zeroLoc.count()).thenReturn(0);
+        lenient().when(zeroLoc.all()).thenReturn(java.util.List.of());
+
+        Locator nativeDialog = mock(Locator.class);
+        Locator submitBtn = mock(Locator.class);
+        Locator submitBtnFirst = mock(Locator.class);
+        Locator noticeInput = mock(Locator.class);
+        Locator textInputs = mock(Locator.class);
+
+        lenient().when(page.locator(anyString())).thenReturn(zeroLoc);
+        when(page.locator(argThat((String s) -> s != null && s.contains("dialog:visible")))).thenReturn(nativeDialog);
+        lenient().when(nativeDialog.count()).thenReturn(1);
+        lenient().when(nativeDialog.all()).thenReturn(java.util.List.of(nativeDialog));
+        lenient().when(nativeDialog.locator(anyString())).thenReturn(zeroLoc);
+
+        when(nativeDialog.locator(argThat((String s) -> s != null && s.startsWith("button[aria-label='Submit application']"))))
+                .thenReturn(submitBtn);
+        when(submitBtn.count()).thenReturn(1, 1, 0, 0);
+        when(submitBtn.first()).thenReturn(submitBtnFirst);
+
+        when(nativeDialog.locator(argThat((String s) -> s != null && s.startsWith("input[type='text']:visible"))))
+                .thenReturn(textInputs);
+        when(textInputs.all()).thenReturn(java.util.List.of(noticeInput));
+        lenient().when(noticeInput.getAttribute("aria-label")).thenReturn(
+                "Are you an immediate joiner ? If not, please specify your official notice period and remaining days, if serving.");
+        lenient().when(noticeInput.inputValue()).thenReturn("");
+        lenient().when(noticeInput.evaluate(anyString())).thenReturn(Boolean.FALSE);
+
+        FormAutofillerService.AutofillOutcome outcome = formAutofillerService.autoFillFormWithOutcome(
+                page, "Full Stack Developer", "Deloitte", "https://www.linkedin.com/jobs/view/4462509397", "LinkedIn");
+
+        assertTrue(outcome.submitted(), () -> "Expected submitted=true but got: " + outcome);
+        assertFalse(outcome.humanInterventionRequired(), () -> "Unexpected human intervention: " + outcome);
+        verify(noticeInput).fill("0");
+        verify(submitBtnFirst).click();
+    }
 }
