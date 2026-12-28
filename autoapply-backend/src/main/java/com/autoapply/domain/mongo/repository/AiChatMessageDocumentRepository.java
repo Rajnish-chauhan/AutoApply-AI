@@ -8,4 +8,6 @@ import java.util.List;
 public interface AiChatMessageDocumentRepository extends MongoRepository<AiChatMessageDocument, String> {
 
     List<AiChatMessageDocument> findBySessionIdOrderByCreatedAtAsc(String sessionId);
+
+    void deleteBySessionId(String sessionId);
 }

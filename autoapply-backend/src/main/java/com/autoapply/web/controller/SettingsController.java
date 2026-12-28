@@ -116,6 +116,21 @@ public class SettingsController {
         return aiStatusService.getInstalledOllamaModels();
     }
 
+    @PostMapping("/ollama/test")
+    public Map<String, Object> testOllamaConnection(@RequestBody(required = false) Map<String, String> body) {
+        SearchSettings current = configurationService.getOrCreateSettings();
+        String baseUrl = body != null && body.get("baseUrl") != null && !body.get("baseUrl").isBlank()
+                ? body.get("baseUrl") : current.getOllamaBaseUrl();
+        String model = body != null && body.get("model") != null && !body.get("model").isBlank()
+                ? body.get("model") : current.getOllamaModel();
+        try {
+            String reply = aiClientFactory.testOllamaConnection(baseUrl, model);
+            return Map.of("success", true, "message", "Ollama (" + model + ") is connected and responding.", "reply", reply);
+        } catch (Exception e) {
+            return Map.of("success", false, "message", "Ollama test failed: " + e.getMessage());
+        }
+    }
+
     @PostMapping("/cloud/test")
     public Map<String, Object> testCloudConnection(@RequestBody CloudTestRequest req) {
         String apiKey = (req.apiKey() != null && !req.apiKey().isBlank())

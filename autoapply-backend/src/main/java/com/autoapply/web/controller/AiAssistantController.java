@@ -51,6 +51,12 @@ public class AiAssistantController {
         return ragAssistantService.getChatHistory(sessionId);
     }
 
+    @DeleteMapping("/chat/history")
+    public Map<String, Object> clearChatHistory(@RequestParam(defaultValue = "default") String sessionId) {
+        ragAssistantService.clearChatHistory(sessionId);
+        return Map.of("cleared", true, "sessionId", sessionId);
+    }
+
     @PostMapping("/cover-letter")
     public Map<String, String> generateCoverLetter(@Valid @RequestBody CoverLetterRequest request) {
         String draft = outreachGeneratorService.generateCoverLetter(request.role(), request.company());

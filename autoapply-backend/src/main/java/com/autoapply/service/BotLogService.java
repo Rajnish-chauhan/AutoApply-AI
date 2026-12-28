@@ -132,6 +132,16 @@ public class BotLogService {
                 .toList();
     }
 
+    public void clearLogs() {
+        memoryRing.clear();
+        if (redisEnabled) {
+            try {
+                redisTemplate.delete(REDIS_LOGS_KEY);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     public SseEmitter registerEmitter() {
         SseEmitter emitter = new SseEmitter(0L);
         sseEmitters.add(emitter);

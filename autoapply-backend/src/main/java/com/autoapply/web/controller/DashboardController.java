@@ -53,6 +53,12 @@ public class DashboardController {
         return botLogService.getRecentLogs(search);
     }
 
+    @PostMapping("/logs/clear")
+    public Map<String, Object> clearLogs() {
+        botLogService.clearLogs();
+        return Map.of("cleared", true);
+    }
+
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter streamLogs() {
         return botLogService.registerEmitter();
