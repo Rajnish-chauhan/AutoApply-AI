@@ -1,6 +1,5 @@
 import { Save } from 'lucide-react';
 import { Button } from '../ui/Button';
-import { Badge } from '../ui/Badge';
 
 export function StickyPageHeader({
   title,
@@ -20,8 +19,10 @@ export function StickyPageHeader({
         {meta && <div className="mt-0.5">{meta}</div>}
       </div>
 
-      <div className="flex items-center gap-2.5">
-        {dirty && <Badge variant="warning">Unsaved changes</Badge>}
+      <div className="flex items-center gap-3">
+        {dirty && (
+          <span className="text-xs text-zinc-500 dark:text-zinc-400">Unsaved changes</span>
+        )}
         <Button type="submit" loading={saving}>
           <Save className="w-3.5 h-3.5" />
           {saveLabel}

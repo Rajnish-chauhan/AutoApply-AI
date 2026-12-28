@@ -22,7 +22,6 @@ import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
 import { Field, Input, Select } from '../components/ui/Input';
 import { Switch } from '../components/ui/Switch';
-import { Badge } from '../components/ui/Badge';
 import { StickyPageHeader } from '../components/layout/StickyPageHeader';
 import { useToast } from '../components/ui/toastContext';
 
@@ -447,20 +446,13 @@ export function SettingsPage({ refreshAll }) {
               </div>
 
               {form.cloudAiAuthType === 'api_key' ? (
-                <Field
-                  label={
-                    <span className="inline-flex items-center gap-2">
-                      API Key / Token
-                      {form.hasCloudApiKey && <Badge variant="success">Encrypted key saved</Badge>}
-                    </span>
-                  }
-                >
+                <Field label="API Key / Token">
                   <div className="relative">
                     <Input
                       type={showCloudSecret ? 'text' : 'password'}
                       value={cloudKeyInput}
                       onChange={(e) => handleCloudKeyChange(e.target.value)}
-                      placeholder={form.hasCloudApiKey ? 'Leave blank to keep saved key...' : 'Paste API key...'}
+                      placeholder={form.hasCloudApiKey ? 'Saved — leave blank to keep existing key' : 'Paste API key...'}
                       className="pr-10"
                     />
                     <button
@@ -482,19 +474,12 @@ export function SettingsPage({ refreshAll }) {
                       onChange={(e) => updateForm({ cloudAiUsername: e.target.value })}
                     />
                   </Field>
-                  <Field
-                    label={
-                      <span className="inline-flex items-center gap-2">
-                        API Password
-                        {form.hasCloudPassword && <Badge variant="success">Saved</Badge>}
-                      </span>
-                    }
-                  >
+                  <Field label="API Password">
                     <Input
                       type={showCloudSecret ? 'text' : 'password'}
                       value={cloudPassInput}
                       onChange={(e) => setCloudPassInput(e.target.value)}
-                      placeholder={form.hasCloudPassword ? 'Leave blank to keep saved password...' : 'Password...'}
+                      placeholder={form.hasCloudPassword ? 'Saved — leave blank to keep existing password' : 'Password...'}
                     />
                   </Field>
                 </div>
@@ -643,16 +628,22 @@ export function SettingsPage({ refreshAll }) {
             />
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            <Field label="Daily Cap (1-500)">
-              <Input
-                type="number"
-                min={1}
-                max={500}
-                value={form.dailyApplyCap}
-                onChange={(e) => updateIntField('dailyApplyCap', e.target.value)}
-              />
-            </Field>
+          <div
+            className={`grid grid-cols-2 gap-3 ${
+              form.safeMode ? 'sm:grid-cols-3 lg:grid-cols-5' : 'sm:grid-cols-4'
+            }`}
+          >
+            {form.safeMode && (
+              <Field label="Daily Cap (1-500)">
+                <Input
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={form.dailyApplyCap}
+                  onChange={(e) => updateIntField('dailyApplyCap', e.target.value)}
+                />
+              </Field>
+            )}
             <Field label="Min Delay (sec)">
               <Input
                 type="number"

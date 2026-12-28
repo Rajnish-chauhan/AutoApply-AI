@@ -100,20 +100,13 @@ export function CredentialsPage() {
   };
 
   const renderSecretField = (label, keyName, hasSaved, placeholderText) => (
-    <Field
-      label={
-        <span className="inline-flex items-center gap-2">
-          {label}
-          {hasSaved && <Badge variant="success">Saved</Badge>}
-        </span>
-      }
-    >
+    <Field label={label}>
       <div className="relative">
         <Input
           type={revealed[keyName] ? 'text' : 'password'}
           value={passwords[keyName]}
           onChange={(e) => updatePassword(keyName, e.target.value)}
-          placeholder={hasSaved ? 'Leave blank to keep existing secret' : placeholderText}
+          placeholder={hasSaved ? 'Saved — leave blank to keep existing secret' : placeholderText}
           className="pr-10"
         />
         <button
