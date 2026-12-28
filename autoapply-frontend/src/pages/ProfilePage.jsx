@@ -44,9 +44,30 @@ export function ProfilePage() {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    if (!profile.fullName?.trim()) {
+      toast.error('Full name is required', 'Please enter your name before saving.');
+      return;
+    }
     setSaving(true);
     try {
-      const saved = await profileApi.save(profile);
+      const cleanProfile = {
+        ...profile,
+        fullName: profile.fullName.trim(),
+        email: profile.email?.trim() || '',
+        phone: profile.phone?.trim() || '',
+        countryCode: profile.countryCode?.trim() || '+91',
+        linkedinUrl: profile.linkedinUrl?.trim() || '',
+        githubUrl: profile.githubUrl?.trim() || '',
+        portfolioUrl: profile.portfolioUrl?.trim() || '',
+        resumePath: profile.resumePath?.trim() || '',
+        qaVault: {
+          ...qa,
+          experienceYears: qa.experienceYears?.trim() || '',
+          currentCtc: qa.currentCtc?.trim() || '',
+          expectedCtc: qa.expectedCtc?.trim() || '',
+        },
+      };
+      const saved = await profileApi.save(cleanProfile);
       setProfile(saved);
       toast.success('Profile saved', 'Candidate details and QA answers updated.');
     } catch (err) {
@@ -229,10 +250,27 @@ export function ProfilePage() {
               <option>No</option>
             </Select>
           </Field>
+          <Field label="Require Visa Sponsorship?">
+            <Select
+              value={qa.requireSponsorship || 'No'}
+              onChange={(e) => setQa({ requireSponsorship: e.target.value })}
+            >
+              <option>No</option>
+              <option>Yes</option>
+            </Select>
+          </Field>
           <Field label="Willing to Relocate">
             <Select value={qa.willingToRelocate || 'Yes'} onChange={(e) => setQa({ willingToRelocate: e.target.value })}>
               <option>Yes</option>
               <option>No</option>
+            </Select>
+          </Field>
+          <Field label="Gender (Optional Disclosure)">
+            <Select value={qa.gender || 'Decline to state'} onChange={(e) => setQa({ gender: e.target.value })}>
+              <option>Decline to state</option>
+              <option>Male</option>
+              <option>Female</option>
+              <option>Non-binary</option>
             </Select>
           </Field>
         </CardContent>

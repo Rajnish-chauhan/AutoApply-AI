@@ -50,13 +50,13 @@ export function Sidebar({ metrics, mobileOpen = false, onClose }) {
     ? 'bg-amber-400'
     : metrics.botRunning
       ? 'bg-emerald-400 animate-pulse'
-      : 'bg-zinc-500';
+      : 'bg-emerald-500';
 
   const statusText = metrics.botPaused
     ? 'Automation paused'
     : metrics.botRunning
       ? metrics.currentStatus || 'Running'
-      : 'Ready';
+      : 'Bot Ready (Idle)';
 
   const content = (
     <div className="flex flex-col justify-between h-full">

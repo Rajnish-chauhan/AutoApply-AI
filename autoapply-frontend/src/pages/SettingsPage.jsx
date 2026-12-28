@@ -72,15 +72,15 @@ export function SettingsPage({ refreshAll }) {
   const refreshModels = async () => {
     setRefreshingModels(true);
     try {
-      const models = await settingsApi.getOllamaModels();
+      const models = await settingsApi.getOllamaModels(form.ollamaBaseUrl?.trim());
       setOllamaModels(models);
-      if (models.length > 0 && !models.includes(form.ollamaModel)) {
+      if (models.length > 0 && !form.ollamaModel?.trim()) {
         setForm({ ...form, ollamaModel: models[0] });
       }
       if (models.length > 0) {
         toast.success(`Found ${models.length} local Ollama model(s)`);
       } else {
-        toast.error('No Ollama models found', 'Check that Ollama is running locally on port 11434.');
+        toast.error('No Ollama models found', 'Check that Ollama is running at the configured Base URL.');
       }
     } catch (err) {
       toast.error('Could not reach Ollama', err.message);
@@ -168,13 +168,65 @@ export function SettingsPage({ refreshAll }) {
     });
   };
 
+  const updateIntField = (field, rawValue) => {
+    if (rawValue === '') {
+      setForm({ ...form, [field]: '' });
+      return;
+    }
+    const parsed = Number.parseInt(rawValue, 10);
+    if (!Number.isNaN(parsed)) {
+      setForm({ ...form, [field]: parsed });
+    }
+  };
+
   const handleSave = async (e) => {
     e.preventDefault();
+    const dailyApplyCap = Number(form.dailyApplyCap);
+    const minDelaySeconds = Number(form.minDelaySeconds);
+    const maxDelaySeconds = Number(form.maxDelaySeconds);
+    const minScore = Number(form.minScore);
+    const maxJobsPerQuery = Number(form.maxJobsPerQuery);
+
+    if (!Number.isFinite(dailyApplyCap) || dailyApplyCap < 1 || dailyApplyCap > 500) {
+      toast.error('Invalid Daily Cap', 'Daily Cap must be between 1 and 500.');
+      return;
+    }
+    if (!Number.isFinite(minScore) || minScore < 0 || minScore > 100) {
+      toast.error('Invalid Min Score', 'Minimum match score must be between 0 and 100.');
+      return;
+    }
+    if (!Number.isFinite(maxJobsPerQuery) || maxJobsPerQuery < 1 || maxJobsPerQuery > 10000) {
+      toast.error('Invalid Max Jobs / Query', 'Value must be between 1 and 10000.');
+      return;
+    }
+    if (!Number.isFinite(minDelaySeconds) || minDelaySeconds < 1 || minDelaySeconds > 300) {
+      toast.error('Invalid Min Delay', 'Min delay must be between 1 and 300 seconds.');
+      return;
+    }
+    if (!Number.isFinite(maxDelaySeconds) || maxDelaySeconds < 1 || maxDelaySeconds > 600) {
+      toast.error('Invalid Max Delay', 'Max delay must be between 1 and 600 seconds.');
+      return;
+    }
+    if (minDelaySeconds > maxDelaySeconds) {
+      toast.error('Invalid delay range', 'Min delay cannot exceed max delay.');
+      return;
+    }
+
     setSaving(true);
     try {
       const saved = await settingsApi.save({
         ...form,
-        cloudAiApiKey: cloudKeyInput,
+        ollamaBaseUrl: form.ollamaBaseUrl?.trim() || 'http://127.0.0.1:11434',
+        ollamaModel: form.ollamaModel?.trim() || 'qwen2.5-coder:7b',
+        cloudAiBaseUrl: form.cloudAiBaseUrl?.trim() || '',
+        cloudAiModel: form.cloudAiModel?.trim() || '',
+        cloudAiUsername: form.cloudAiUsername?.trim() || '',
+        dailyApplyCap,
+        minDelaySeconds,
+        maxDelaySeconds,
+        minScore,
+        maxJobsPerQuery,
+        cloudAiApiKey: cloudKeyInput.trim(),
         cloudAiPassword: cloudPassInput,
       });
       setForm(saved);
@@ -250,26 +302,40 @@ export function SettingsPage({ refreshAll }) {
                   />
                 </Field>
 
-                <Field label="Local Model" hint="Pick an installed Ollama tag or type a model name">
-                  <div className="flex gap-2">
-                    <Select
-                      value={form.ollamaModel || 'qwen2.5-coder:7b'}
-                      onChange={(e) => setForm({ ...form, ollamaModel: e.target.value })}
-                      className="flex-1"
-                    >
-                      {!ollamaModels.includes(form.ollamaModel) && form.ollamaModel && (
-                        <option value={form.ollamaModel}>{form.ollamaModel}</option>
-                      )}
-                      {ollamaModels.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </Select>
-                    <Button variant="outline" loading={refreshingModels} onClick={refreshModels}>
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      Refresh
-                    </Button>
+                <Field label="Local Model" hint="Type any Ollama model tag manually or pick an installed tag below">
+                  <div className="space-y-2">
+                    <div className="flex gap-2">
+                      <Input
+                        type="text"
+                        value={form.ollamaModel || ''}
+                        onChange={(e) => setForm({ ...form, ollamaModel: e.target.value })}
+                        placeholder="e.g. qwen2.5-coder:7b"
+                        className="flex-1"
+                      />
+                      <Button variant="outline" loading={refreshingModels} onClick={refreshModels}>
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        Refresh
+                      </Button>
+                    </div>
+                    {ollamaModels.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] text-zinc-500">Installed:</span>
+                        {ollamaModels.map((modelTag) => (
+                          <button
+                            key={modelTag}
+                            type="button"
+                            onClick={() => setForm({ ...form, ollamaModel: modelTag })}
+                            className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                              form.ollamaModel === modelTag
+                                ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
+                                : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                            }`}
+                          >
+                            {modelTag}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </Field>
               </div>
@@ -526,39 +592,49 @@ export function SettingsPage({ refreshAll }) {
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            <Field label="Daily Cap">
+            <Field label="Daily Cap (1-500)">
               <Input
                 type="number"
+                min={1}
+                max={500}
                 value={form.dailyApplyCap}
-                onChange={(e) => setForm({ ...form, dailyApplyCap: Number(e.target.value) })}
+                onChange={(e) => updateIntField('dailyApplyCap', e.target.value)}
               />
             </Field>
             <Field label="Min Delay (sec)">
               <Input
                 type="number"
+                min={1}
+                max={300}
                 value={form.minDelaySeconds}
-                onChange={(e) => setForm({ ...form, minDelaySeconds: Number(e.target.value) })}
+                onChange={(e) => updateIntField('minDelaySeconds', e.target.value)}
               />
             </Field>
             <Field label="Max Delay (sec)">
               <Input
                 type="number"
+                min={1}
+                max={600}
                 value={form.maxDelaySeconds}
-                onChange={(e) => setForm({ ...form, maxDelaySeconds: Number(e.target.value) })}
+                onChange={(e) => updateIntField('maxDelaySeconds', e.target.value)}
               />
             </Field>
             <Field label="Min Score (%)">
               <Input
                 type="number"
+                min={0}
+                max={100}
                 value={form.minScore}
-                onChange={(e) => setForm({ ...form, minScore: Number(e.target.value) })}
+                onChange={(e) => updateIntField('minScore', e.target.value)}
               />
             </Field>
             <Field label="Max Jobs / Query">
               <Input
                 type="number"
+                min={1}
+                max={10000}
                 value={form.maxJobsPerQuery}
-                onChange={(e) => setForm({ ...form, maxJobsPerQuery: Number(e.target.value) })}
+                onChange={(e) => updateIntField('maxJobsPerQuery', e.target.value)}
               />
             </Field>
           </div>

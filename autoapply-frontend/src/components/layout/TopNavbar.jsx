@@ -51,8 +51,8 @@ export function TopNavbar({ aiStatus, metrics, onOpenMobileNav }) {
               metrics.botPaused
                 ? 'bg-amber-400'
                 : metrics.botRunning
-                  ? 'bg-emerald-400'
-                  : 'bg-zinc-500'
+                  ? 'bg-emerald-400 animate-pulse'
+                  : 'bg-zinc-400'
             }`}
           />
           <Globe className="w-3.5 h-3.5 text-zinc-500" />

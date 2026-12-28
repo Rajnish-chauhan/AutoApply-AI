@@ -48,7 +48,8 @@ export const aiApi = {
 export const settingsApi = {
   get: () => api.get('/settings').then((r) => r.data),
   save: (payload) => api.put('/settings', payload).then((r) => r.data),
-  getOllamaModels: () => api.get('/settings/ollama/models').then((r) => r.data),
+  getOllamaModels: (baseUrl = '') =>
+    api.get('/settings/ollama/models', { params: baseUrl ? { baseUrl } : undefined }).then((r) => r.data),
   testOllamaConnection: (payload) => api.post('/settings/ollama/test', payload).then((r) => r.data),
   testCloudConnection: (payload) => api.post('/settings/cloud/test', payload).then((r) => r.data),
   getLocations: () => api.get('/settings/locations').then((r) => r.data),

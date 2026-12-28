@@ -46,9 +46,23 @@ export function CredentialsPage() {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    const portNum = form.smtpPort === '' ? 587 : Number(form.smtpPort);
+    if (!Number.isFinite(portNum) || portNum < 1 || portNum > 65535) {
+      toast.error('Invalid SMTP port', 'Enter a valid port number between 1 and 65535.');
+      return;
+    }
     setSaving(true);
     try {
-      const saved = await credentialsApi.save({ ...form, ...passwords });
+      const saved = await credentialsApi.save({
+        ...form,
+        indeedEmail: form.indeedEmail?.trim() || '',
+        naukriEmail: form.naukriEmail?.trim() || '',
+        linkedinEmail: form.linkedinEmail?.trim() || '',
+        smtpServer: form.smtpServer?.trim() || '',
+        smtpEmail: form.smtpEmail?.trim() || '',
+        smtpPort: portNum,
+        ...passwords,
+      });
       setForm(saved);
       setPasswords({ indeedPassword: '', naukriPassword: '', linkedinPassword: '', smtpPassword: '' });
       toast.success('Credentials saved', 'All passwords encrypted with AES-256-GCM at rest.');
@@ -156,8 +170,20 @@ export function CredentialsPage() {
           <Field label="SMTP Port">
             <Input
               type="number"
-              value={form.smtpPort || 587}
-              onChange={(e) => setForm({ ...form, smtpPort: Number(e.target.value) })}
+              min={1}
+              max={65535}
+              value={form.smtpPort ?? 587}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw === '') {
+                  setForm({ ...form, smtpPort: '' });
+                  return;
+                }
+                const parsed = Number.parseInt(raw, 10);
+                if (!Number.isNaN(parsed)) {
+                  setForm({ ...form, smtpPort: parsed });
+                }
+              }}
             />
           </Field>
           <Field label="Sender Email">
