@@ -26,9 +26,9 @@ public class ContactExtractorService {
             "(?:hr|recruiter|contact|call|whatsapp|ph|phone|mobile|reach us at|connect with)[\\s:\\-]*([+\\d\\s\\-()]{10,18})",
             Pattern.CASE_INSENSITIVE);
     private static final List<Pattern> HR_NAME_PATTERNS = List.of(
-            Pattern.compile("(?:hr|recruiter|hiring manager|contact person)[\\s:\\-]*([A-Z][a-z]+(?:\\s+[A-Z][a-z]+){1,2})", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("reach out to\\s+([A-Z][a-z]+(?:\\s+[A-Z][a-z]+){1,2})", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("posted by\\s+([A-Z][a-z]+(?:\\s+[A-Z][a-z]+){1,2})", Pattern.CASE_INSENSITIVE)
+            Pattern.compile("(?i:hr|recruiter|hiring manager|contact person)[ \\t:\\-]+([A-Z][a-z]+(?:[ \\t]+[A-Z][a-z]+){1,2})"),
+            Pattern.compile("(?i:reach out to)[ \\t]+([A-Z][a-z]+(?:[ \\t]+[A-Z][a-z]+){1,2})"),
+            Pattern.compile("(?i:posted by)[ \\t]+([A-Z][a-z]+(?:[ \\t]+[A-Z][a-z]+){1,2})")
     );
     private static final List<String> DUMMY_EMAIL_DOMAINS = List.of(
             "example.com", "schema.org", "sentry.io", "w3.org", "domain.com");
