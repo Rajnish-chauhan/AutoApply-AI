@@ -20,10 +20,6 @@ import {
   PieChart,
   Pie,
   Cell,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
   Tooltip,
   ResponsiveContainer,
 } from 'recharts';
@@ -191,18 +187,22 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
     ? logs.filter((l) => l.toLowerCase().includes(logSearch.trim().toLowerCase()))
     : logs;
 
-  const pieData = [
-    { name: 'Applied', value: metrics.applied || 0, color: '#34d399' },
-    { name: 'Outreach', value: metrics.suggested || 0, color: '#60a5fa' },
-    { name: 'Skipped', value: metrics.skipped || 0, color: '#52525b' },
-  ].filter((d) => d.value > 0);
+  const outcomeTotal = (metrics.applied || 0) + (metrics.suggested || 0) + (metrics.skipped || 0);
+  const outcomeRows = [
+    { name: 'Applied', value: metrics.applied || 0, color: '#10b981', dotClass: 'bg-emerald-500' },
+    { name: 'Outreach', value: metrics.suggested || 0, color: '#38bdf8', dotClass: 'bg-sky-400' },
+    { name: 'Skipped', value: metrics.skipped || 0, color: isDark ? '#52525b' : '#a1a1aa', dotClass: 'bg-zinc-400 dark:bg-zinc-600' },
+  ];
+  const pieData = outcomeRows.filter((d) => d.value > 0);
 
-  const barData = [
+  const platformRows = [
     { name: 'Indeed', count: metrics.platforms?.Indeed ?? 0 },
     { name: 'Naukri', count: metrics.platforms?.Naukri ?? 0 },
     { name: 'LinkedIn', count: metrics.platforms?.LinkedIn ?? 0 },
-    { name: 'Web', count: metrics.platforms?.['Web Search'] ?? 0 },
+    { name: 'Web Search', count: metrics.platforms?.['Web Search'] ?? 0 },
   ];
+  const platformTotal = platformRows.reduce((sum, r) => sum + r.count, 0);
+  const maxPlatformCount = Math.max(1, ...platformRows.map((r) => r.count));
 
   const getLogTone = (line) => {
     const lower = line.toLowerCase();
@@ -291,7 +291,7 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-6 space-y-4">
-          <Card className="flex flex-col h-[284px]">
+          <Card className="flex flex-col min-h-[284px] lg:h-[284px]">
             <CardHeader className="pb-2.5 flex-row items-center justify-between space-y-0 gap-2">
               <CardTitle icon={Terminal}>Activity Log</CardTitle>
               <div className="flex items-center gap-1.5">
@@ -343,69 +343,90 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
             </CardContent>
           </Card>
 
-          <Card className="flex flex-col h-[284px]">
-            <CardHeader className="pb-2">
+          <Card className="flex flex-col min-h-[284px] lg:h-[284px]">
+            <CardHeader className="pb-2 flex-row items-center justify-between space-y-0">
               <CardTitle icon={BarChart3}>Analytics</CardTitle>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                {outcomeTotal} evaluated
+              </span>
             </CardHeader>
-            <CardContent className="flex-1 min-h-0 grid grid-cols-2 gap-3 items-center">
-              <div className="flex flex-col items-center justify-center h-full">
-                {pieData.length === 0 ? (
-                  <div className="w-24 h-24 rounded-full border-2 border-dashed border-zinc-200 dark:border-zinc-800 flex items-center justify-center text-xs text-zinc-500">
-                    No data
-                  </div>
-                ) : (
-                  <ResponsiveContainer width="100%" height={150}>
-                    <PieChart>
-                      <Pie
-                        data={pieData}
-                        dataKey="value"
-                        nameKey="name"
-                        innerRadius={34}
-                        outerRadius={56}
-                        paddingAngle={3}
-                        stroke="none"
-                      >
-                        {pieData.map((entry) => (
-                          <Cell key={entry.name} fill={entry.color} />
-                        ))}
-                      </Pie>
-                      <Tooltip contentStyle={tooltipStyle} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                )}
-                <div className="flex flex-wrap justify-center gap-3 mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400" /> Applied
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-sky-500 dark:bg-blue-400" /> Outreach
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-zinc-400 dark:bg-zinc-600" /> Skipped
-                  </span>
+            <CardContent className="flex-1 min-h-0 grid grid-cols-1 sm:grid-cols-12 gap-4 items-center pt-1">
+              <div className="sm:col-span-5 flex flex-col justify-between gap-2 h-full py-1">
+                <div className="relative w-24 h-24 mx-auto shrink-0 flex items-center justify-center">
+                  {pieData.length === 0 ? (
+                    <div className="w-20 h-20 rounded-full border-2 border-dashed border-zinc-200 dark:border-zinc-800 flex items-center justify-center text-[11px] text-zinc-500">
+                      0
+                    </div>
+                  ) : (
+                    <>
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={pieData}
+                            dataKey="value"
+                            nameKey="name"
+                            innerRadius={28}
+                            outerRadius={42}
+                            paddingAngle={2}
+                            stroke="none"
+                          >
+                            {pieData.map((entry) => (
+                              <Cell key={entry.name} fill={entry.color} />
+                            ))}
+                          </Pie>
+                          <Tooltip contentStyle={tooltipStyle} />
+                        </PieChart>
+                      </ResponsiveContainer>
+                      <span className="pointer-events-none absolute text-xs font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums">
+                        {outcomeTotal}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <div className="w-full space-y-1.5">
+                  {outcomeRows.map((row) => (
+                    <div key={row.name} className="flex items-center justify-between gap-3 text-xs">
+                      <span className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${row.dotClass}`} />
+                        {row.name}
+                      </span>
+                      <span className="font-medium text-zinc-900 dark:text-zinc-100 tabular-nums">
+                        {row.value}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </div>
 
-              <div className="flex flex-col justify-center h-full">
-                <ResponsiveContainer width="100%" height={165}>
-                  <BarChart data={barData}>
-                    <XAxis dataKey="name" stroke="#71717a" fontSize={11} tickLine={false} axisLine={false} />
-                    <YAxis
-                      stroke="#71717a"
-                      fontSize={11}
-                      tickLine={false}
-                      axisLine={false}
-                      allowDecimals={false}
-                      width={26}
-                    />
-                    <Tooltip
-                      cursor={{ fill: isDark ? '#27272a' : '#e4e4e7', opacity: 0.5 }}
-                      contentStyle={tooltipStyle}
-                    />
-                    <Bar dataKey="count" fill={isDark ? '#e4e4e7' : '#18181b'} radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-                <span className="text-[11px] text-zinc-500 dark:text-zinc-400 text-center">Jobs by Platform</span>
+              <div className="sm:col-span-7 sm:border-l sm:border-zinc-200 dark:sm:border-zinc-800/80 sm:pl-4 space-y-2.5">
+                <div className="flex items-center justify-between text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                  <span>Jobs by Platform</span>
+                  <span className="tabular-nums">{platformTotal} total</span>
+                </div>
+                <div className="space-y-2">
+                  {platformRows.map((plat) => {
+                    const widthPct = plat.count > 0 ? Math.max(6, Math.round((plat.count / maxPlatformCount) * 100)) : 0;
+                    const sharePct = platformTotal > 0 ? Math.round((plat.count / platformTotal) * 100) : 0;
+                    return (
+                      <div key={plat.name} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-medium text-zinc-700 dark:text-zinc-300">{plat.name}</span>
+                          <span className="text-zinc-500 dark:text-zinc-400 tabular-nums">
+                            <span className="font-medium text-zinc-900 dark:text-zinc-100">{plat.count}</span>
+                            {platformTotal > 0 && <span className="ml-1 text-[11px]">({sharePct}%)</span>}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-zinc-100 dark:bg-zinc-800/80 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-zinc-900 dark:bg-zinc-200 transition-all duration-300"
+                            style={{ width: `${widthPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </CardContent>
           </Card>
