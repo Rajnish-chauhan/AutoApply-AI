@@ -54,7 +54,7 @@ public class FormAutofillerService {
                     CandidateProfile::getPortfolioUrl, ""),
             new VaultRule(List.of("are you a fresher", "fresher", "entry level"),
                     p -> isCandidateFresher(p) ? "Yes" : "No", "Yes"),
-            new VaultRule(List.of("experience", "years of experience", "total experience", "work experience", "exp in years"),
+            new VaultRule(List.of("years of experience", "total experience", "work experience", "exp in years", "relevant experience", "how many years of experience", "years of work"),
                     p -> p.getQaVault().getExperienceYears(), "0"),
             new VaultRule(List.of("last working day", "serving notice"),
                     p -> isImmediateNotice(p) ? "Immediate" : "", ""),
@@ -121,15 +121,17 @@ public class FormAutofillerService {
 
     private static final String SUBMIT_BUTTON_SELECTOR =
             "button[aria-label='Submit application']:visible, button[data-easy-apply-submit-button]:visible, " +
+                    "button[data-live-test-easy-apply-submit-button]:visible, button[aria-label*='Submit' i]:visible, " +
                     "button:visible:has-text('Submit application'), button:visible:has-text('Submit your application'), " +
                     "button:visible:has-text('Save and Apply'), button:visible:has-text('Submit'), " +
                     "input[type='submit']:visible, button:visible:has-text('Send application')";
 
     private static final String NEXT_BUTTON_SELECTOR =
             "button[aria-label='Continue to next step']:visible, button[aria-label='Review your application']:visible, " +
-                    "button[data-easy-apply-next-button]:visible, button:visible:has-text('Next'), " +
-                    "button:visible:has-text('Continue'), button:visible:has-text('Review your application'), " +
-                    "button:visible:has-text('Review')";
+                    "button[data-easy-apply-next-button]:visible, button[data-live-test-easy-apply-next-button]:visible, " +
+                    "button[aria-label*='Continue' i]:visible, button[aria-label*='Review' i]:visible, " +
+                    "button:visible:has-text('Next'), button:visible:has-text('Continue'), " +
+                    "button:visible:has-text('Review your application'), button:visible:has-text('Review')";
 
     public int autoFillForm(Page page, String jobTitle, String company, String jobUrl, String platform) {
         return autoFillFormWithOutcome(page, jobTitle, company, jobUrl, platform).doubtCount();
@@ -188,7 +190,7 @@ public class FormAutofillerService {
 
                         Optional<String> vaultAnswer = matchVault(label, profile);
                         if (vaultAnswer.isPresent()) {
-                            field.fill(vaultAnswer.get());
+                            fillTextInputWithAutocomplete(field, page, vaultAnswer.get());
                             botLogService.info("AUTOFILL", "Auto-filled '" + label + "' from QA Vault");
                             filledCount++;
                             continue;
@@ -196,7 +198,7 @@ public class FormAutofillerService {
 
                         Optional<String> aiAnswer = aiFormAnswerService.answerFormQuestion(label, jobTitle, company, pageContext);
                         if (aiAnswer.isPresent()) {
-                            field.fill(aiAnswer.get());
+                            fillTextInputWithAutocomplete(field, page, aiAnswer.get());
                             botLogService.info("AUTOFILL", "AI-filled '" + label + "' -> '" + aiAnswer.get() + "'");
                             filledCount++;
                             continue;
@@ -424,47 +426,27 @@ public class FormAutofillerService {
                 // 6. Multi-step Next / Submit handling (never block for human input)
                 Locator submitBtn = queryInScope(page, scope, SUBMIT_BUTTON_SELECTOR);
                 Locator nextBtn = queryInScope(page, scope, NEXT_BUTTON_SELECTOR);
+                int submitCount = submitBtn.count();
+                int nextCount = nextBtn.count();
 
-                if (submitBtn.count() > 0) {
+                if (submitCount == 0 && nextCount == 0 && step > 0 && !isApplicationConfirmed(page)) {
+                    PlaywrightBrowserManager.sleepSeconds(2);
+                    scope = resolveFormScope(page);
+                    submitBtn = queryInScope(page, scope, SUBMIT_BUTTON_SELECTOR);
+                    nextBtn = queryInScope(page, scope, NEXT_BUTTON_SELECTOR);
+                    submitCount = submitBtn.count();
+                    nextCount = nextBtn.count();
+                }
+
+                if (submitCount > 0) {
                     if (doubtCount > 0) {
                         botLogService.warn("AUTOFILL", doubtCount + " question(s) need manual input — skipping wait and queueing in Approvals.");
                         return new AutofillOutcome(false, true, filledCount, doubtCount,
                                 doubtCount + " unanswered form question(s) require human input");
                     }
 
-                    botLogService.info("AUTOFILL", "All required fields ready! Submitting application...");
-                    try {
-                        submitBtn.first().scrollIntoViewIfNeeded();
-                        submitBtn.first().click();
-                        PlaywrightBrowserManager.sleepSeconds(3);
-                    } catch (Exception e) {
-                        botLogService.warn("AUTOFILL", "Submit click failed: " + e.getMessage());
-                        addHumanInterventionDoubt("Automatic submit click failed: " + e.getMessage(), jobTitle, company, jobUrl, platform);
-                        return new AutofillOutcome(false, true, filledCount, 1, "Submit button could not be triggered automatically");
-                    }
-
-                    if (PlaywrightBrowserManager.isHumanGatePresent(page)) {
-                        String msg = "Human verification gate appeared after clicking Submit.";
-                        addHumanInterventionDoubt(msg, jobTitle, company, jobUrl, platform);
-                        return new AutofillOutcome(false, true, filledCount, 1, msg);
-                    }
-
-                    boolean submitGone = false;
-                    try {
-                        Locator remaining = queryInScope(page, resolveFormScope(page), SUBMIT_BUTTON_SELECTOR);
-                        submitGone = page.isClosed() || remaining.count() == 0;
-                    } catch (Exception ignored) {
-                    }
-
-                    if (submitGone || isApplicationConfirmed(page)) {
-                        botLogService.info("AUTOFILL", "Smart Auto-Filler submitted: " + filledCount + " filled, 0 doubts.");
-                        return new AutofillOutcome(true, false, filledCount, 0, "Submitted automatically");
-                    }
-
-                    String msg = "Application form remained unsubmitted after clicking Submit (validation or confirmation needed).";
-                    addHumanInterventionDoubt(msg, jobTitle, company, jobUrl, platform);
-                    return new AutofillOutcome(false, true, filledCount, 1, msg);
-                } else if (nextBtn.count() > 0) {
+                    return submitAndConfirm(page, submitBtn, jobTitle, company, jobUrl, platform, filledCount);
+                } else if (nextCount > 0) {
                     if (doubtCount > 0) {
                         botLogService.warn("AUTOFILL", doubtCount + " question(s) need manual input before advancing — queueing and moving on.");
                         return new AutofillOutcome(false, true, filledCount, doubtCount,
@@ -524,6 +506,146 @@ public class FormAutofillerService {
         } catch (Exception e) {
             botLogService.error("AUTOFILL", "Critical error during form auto-fill: " + e.getMessage());
             return new AutofillOutcome(false, true, filledCount, Math.max(doubtCount, 1), "Autofill exception: " + e.getMessage());
+        }
+    }
+
+    private AutofillOutcome submitAndConfirm(
+            Page page,
+            Locator submitBtn,
+            String jobTitle,
+            String company,
+            String jobUrl,
+            String platform,
+            int filledCount) {
+        botLogService.info("AUTOFILL", "All required fields ready! Submitting application...");
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                Locator currentSubmit = attempt == 0
+                        ? submitBtn
+                        : queryInScope(page, resolveFormScope(page), SUBMIT_BUTTON_SELECTOR);
+                if (currentSubmit == null || (attempt > 0 && currentSubmit.count() == 0)) {
+                    break;
+                }
+                currentSubmit.first().scrollIntoViewIfNeeded();
+                currentSubmit.first().click();
+                PlaywrightBrowserManager.sleepSeconds(3);
+            } catch (Exception e) {
+                botLogService.warn("AUTOFILL", "Submit click failed: " + e.getMessage());
+                addHumanInterventionDoubt("Automatic submit click failed: " + e.getMessage(), jobTitle, company, jobUrl, platform);
+                return new AutofillOutcome(false, true, filledCount, 1, "Submit button could not be triggered automatically");
+            }
+
+            if (PlaywrightBrowserManager.isHumanGatePresent(page)) {
+                String msg = "Human verification gate appeared after clicking Submit.";
+                addHumanInterventionDoubt(msg, jobTitle, company, jobUrl, platform);
+                return new AutofillOutcome(false, true, filledCount, 1, msg);
+            }
+
+            boolean submitGone = false;
+            try {
+                Locator remaining = queryInScope(page, resolveFormScope(page), SUBMIT_BUTTON_SELECTOR);
+                submitGone = page.isClosed() || remaining.count() == 0;
+            } catch (Exception ignored) {
+            }
+
+            String bodyText = submitGone ? "" : safeBodyText(page);
+            if (submitGone || isConfirmationBody(bodyText)) {
+                botLogService.info("AUTOFILL", "Smart Auto-Filler submitted: " + filledCount + " filled, 0 doubts.");
+                return new AutofillOutcome(true, false, filledCount, 0, "Submitted automatically");
+            }
+
+            if (attempt == 0 && isTransientSubmitErrorBody(bodyText)) {
+                botLogService.warn("AUTOFILL", "Transient submit error reported by portal — dismissing toast and retrying once...");
+                dismissTransientToasts(page);
+                recoverInvalidNumericFields(page);
+                PlaywrightBrowserManager.sleepSeconds(2);
+                continue;
+            }
+            break;
+        }
+
+        String msg = "Application form remained unsubmitted after clicking Submit (validation or confirmation needed).";
+        addHumanInterventionDoubt(msg, jobTitle, company, jobUrl, platform);
+        return new AutofillOutcome(false, true, filledCount, 1, msg);
+    }
+
+    private void fillTextInputWithAutocomplete(Locator field, Page page, String value) {
+        field.fill(value);
+        try {
+            String autoComplete = field.getAttribute("aria-autocomplete");
+            String role = field.getAttribute("role");
+            boolean isTypeahead = "list".equalsIgnoreCase(autoComplete)
+                    || "both".equalsIgnoreCase(autoComplete)
+                    || "combobox".equalsIgnoreCase(role);
+            if (!isTypeahead || page == null || page.isClosed()) {
+                return;
+            }
+            Thread.sleep(650);
+            Locator suggestions = page.locator(
+                    "[role='listbox'] [role='option']:visible, " +
+                            ".basic-typeahead__selectable:visible, " +
+                            "[id*='typeahead'] li:visible");
+            if (suggestions.count() > 0) {
+                suggestions.first().click();
+            } else {
+                field.press("ArrowDown");
+                Thread.sleep(200);
+                field.press("Enter");
+            }
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static String safeBodyText(Page page) {
+        if (page == null || page.isClosed()) {
+            return "";
+        }
+        try {
+            String body = page.innerText("body");
+            return body != null ? body : "";
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private static boolean isTransientSubmitErrorBody(String body) {
+        if (body == null || body.isBlank()) {
+            return false;
+        }
+        String lower = body.toLowerCase();
+        return lower.contains("couldn't submit your application")
+                || lower.contains("could not submit your application")
+                || lower.contains("please try again");
+    }
+
+    private static boolean isConfirmationBody(String body) {
+        if (body == null || body.isBlank()) {
+            return false;
+        }
+        String lower = body.substring(0, Math.min(body.length(), 4000)).toLowerCase();
+        return lower.contains("your application has been submitted")
+                || lower.contains("your application was sent")
+                || lower.contains("application submitted")
+                || lower.contains("application sent")
+                || lower.contains("thank you for applying")
+                || lower.contains("thanks for applying")
+                || lower.contains("successfully applied")
+                || lower.contains("you have applied")
+                || lower.contains("you've applied");
+    }
+
+    private void dismissTransientToasts(Page page) {
+        try {
+            Locator dismiss = page.locator("button[aria-label='Dismiss']:visible, .artdeco-toast-item__dismiss:visible");
+            for (Locator btn : dismiss.all()) {
+                try {
+                    btn.click();
+                } catch (Exception ignored) {
+                }
+            }
+        } catch (Exception ignored) {
         }
     }
 
@@ -616,27 +738,7 @@ public class FormAutofillerService {
     }
 
     static boolean isApplicationConfirmed(Page page) {
-        if (page == null || page.isClosed()) {
-            return false;
-        }
-        try {
-            String body = page.innerText("body");
-            if (body == null || body.isBlank()) {
-                return false;
-            }
-            String lower = body.substring(0, Math.min(body.length(), 4000)).toLowerCase();
-            return lower.contains("your application has been submitted")
-                    || lower.contains("your application was sent")
-                    || lower.contains("application submitted")
-                    || lower.contains("application sent")
-                    || lower.contains("thank you for applying")
-                    || lower.contains("thanks for applying")
-                    || lower.contains("successfully applied")
-                    || lower.contains("you have applied")
-                    || lower.contains("you've applied");
-        } catch (Exception e) {
-            return false;
-        }
+        return isConfirmationBody(safeBodyText(page));
     }
 
     private boolean isNavigationSearchInput(Locator field, String label) {

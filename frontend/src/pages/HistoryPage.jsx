@@ -134,52 +134,89 @@ export function HistoryPage() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-zinc-200 text-xs font-medium text-zinc-500 bg-zinc-50 dark:border-zinc-800 dark:text-zinc-400 dark:bg-zinc-950">
-                  <th className="py-2.5 px-4">Company</th>
-                  <th className="py-2.5 px-4">Role</th>
-                  <th className="py-2.5 px-4">Platform</th>
-                  <th className="py-2.5 px-4">Status</th>
-                  <th className="py-2.5 px-4">Detail</th>
-                  <th className="py-2.5 px-4">Date</th>
+                  <th className="py-2.5 px-2.5">Company</th>
+                  <th className="py-2.5 px-2.5">Role</th>
+                  <th className="py-2.5 px-2.5">Platform</th>
+                  <th className="py-2.5 px-2.5">Status</th>
+                  <th className="py-2.5 px-2.5">Detail</th>
+                  <th className="py-2.5 px-2.5">URL</th>
+                  <th className="py-2.5 px-2.5">Date</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200/80 dark:divide-zinc-800/70 text-sm">
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-zinc-500 text-xs">
+                    <td colSpan={7} className="py-12 text-center text-zinc-500 text-xs">
                       No applications yet
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((row) => (
-                    <tr key={row.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-900/60 transition-colors">
-                      <td className="py-3 px-4 font-medium text-zinc-900 dark:text-zinc-100">{row.company}</td>
-                      <td className="py-3 px-4 text-zinc-700 dark:text-zinc-300">
-                        {row.url ? (
-                          <a
-                            href={row.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 hover:text-zinc-950 dark:hover:text-zinc-50 hover:underline"
-                          >
-                            <span>{row.title}</span>
-                            <ExternalLink className="w-3 h-3 text-zinc-400 dark:text-zinc-500" />
-                          </a>
-                        ) : (
-                          row.title
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-xs text-zinc-500 dark:text-zinc-400">{row.platform}</td>
-                      <td className="py-3 px-4">
-                        <StatusBadge status={row.status} />
-                      </td>
-                      <td className="py-3 px-4 text-xs text-zinc-500 dark:text-zinc-400 max-w-xs truncate" title={row.detail}>
-                        {row.detail || '—'}
-                      </td>
-                      <td className="py-3 px-4 text-xs text-zinc-500 dark:text-zinc-400 whitespace-nowrap tabular-nums">
-                        {row.createdAt ? new Date(row.createdAt).toLocaleString() : '—'}
-                      </td>
-                    </tr>
-                  ))
+                  filtered.map((row) => {
+                    const careerMatch = row.detail?.match(/Career (?:Page|Link):\s*(https?:\/\/\S+)/i);
+                    const applyUrl = careerMatch ? careerMatch[1] : row.url;
+                    let urlLabel = '—';
+                    if (applyUrl) {
+                      try {
+                        const parsed = new URL(applyUrl);
+                        urlLabel = parsed.hostname.replace(/^www\./, '');
+                      } catch {
+                        urlLabel = applyUrl.slice(0, 20);
+                      }
+                    }
+                    const formattedDate = row.createdAt
+                      ? new Date(row.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+                      : '—';
+                    const fullDateTooltip = row.createdAt ? new Date(row.createdAt).toLocaleString() : undefined;
+                    return (
+                      <tr key={row.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-900/60 transition-colors">
+                        <td className="py-2.5 px-2.5 font-medium text-zinc-900 dark:text-zinc-100 max-w-[100px] truncate" title={row.company}>
+                          {row.company}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-zinc-700 dark:text-zinc-300 max-w-[125px]">
+                          {row.url ? (
+                            <a
+                              href={row.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              title={row.title}
+                              className="inline-flex items-center gap-1 max-w-full hover:text-zinc-950 dark:hover:text-zinc-50 hover:underline"
+                            >
+                              <span className="truncate">{row.title}</span>
+                              <ExternalLink className="w-3 h-3 shrink-0 text-zinc-400 dark:text-zinc-500" />
+                            </a>
+                          ) : (
+                            <span className="block truncate" title={row.title}>{row.title}</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-xs text-zinc-500 dark:text-zinc-400 max-w-[75px] truncate">{row.platform}</td>
+                        <td className="py-2.5 px-2.5 max-w-[125px] truncate">
+                          <StatusBadge status={row.status} />
+                        </td>
+                        <td className="py-2.5 px-2.5 text-xs text-zinc-500 dark:text-zinc-400 max-w-[105px] truncate" title={row.detail}>
+                          {row.detail || '—'}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-xs max-w-[105px] whitespace-nowrap">
+                          {applyUrl ? (
+                            <a
+                              href={applyUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              title={applyUrl}
+                              className="inline-flex items-center gap-1 max-w-full text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 hover:underline font-mono"
+                            >
+                              <span className="truncate">{urlLabel}</span>
+                              <ExternalLink className="w-3 h-3 shrink-0" />
+                            </a>
+                          ) : (
+                            <span className="text-zinc-400">—</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-xs text-zinc-500 dark:text-zinc-400 whitespace-nowrap tabular-nums" title={fullDateTooltip}>
+                          {formattedDate}
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>

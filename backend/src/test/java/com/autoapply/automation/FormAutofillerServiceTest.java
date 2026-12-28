@@ -260,4 +260,46 @@ class FormAutofillerServiceTest {
         verify(optLess30, never()).click(any());
         verify(submitFirst).click();
     }
+
+    @Test
+    void doesNotHijackTopicExperienceQuestionsWithZeroExperienceYears() {
+        CandidateProfile profile = new CandidateProfile();
+        profile.getQaVault().setExperienceYears("0");
+
+        assertEquals(Optional.empty(),
+                formAutofillerService.matchVault("Do you have experience in the area of AI Agents / Bots / Gen AI?", profile));
+        assertEquals(Optional.of("0"),
+                formAutofillerService.matchVault("How many years of work experience do you have?", profile));
+    }
+
+    @Test
+    void retriesTransientLinkedInSubmitErrorToastAndSucceeds() {
+        CandidateProfile profile = new CandidateProfile();
+        when(configurationService.getOrCreateProfile()).thenReturn(profile);
+
+        Page page = mock(Page.class);
+        lenient().when(page.isClosed()).thenReturn(false);
+        lenient().when(page.url()).thenReturn("https://www.linkedin.com/jobs/view/4500000001/apply/");
+        when(page.innerText("body")).thenReturn(
+                "Review your application",
+                "We couldn't submit your application. Please try again.");
+
+        Locator zeroLoc = mock(Locator.class);
+        lenient().when(zeroLoc.count()).thenReturn(0);
+        lenient().when(zeroLoc.all()).thenReturn(java.util.List.of());
+        lenient().when(page.locator(anyString())).thenReturn(zeroLoc);
+
+        Locator submitBtn = mock(Locator.class);
+        Locator submitFirst = mock(Locator.class);
+        when(page.locator(argThat((String s) -> s != null && s.startsWith("button[aria-label='Submit application']"))))
+                .thenReturn(submitBtn);
+        when(submitBtn.count()).thenReturn(1, 1, 1, 0);
+        when(submitBtn.first()).thenReturn(submitFirst);
+
+        FormAutofillerService.AutofillOutcome outcome = formAutofillerService.autoFillFormWithOutcome(
+                page, "Backend Engineer", "Blue Machines AI", "https://www.linkedin.com/jobs/view/4500000001", "LinkedIn");
+
+        assertTrue(outcome.submitted(), () -> "Expected retry after transient toast to succeed, got: " + outcome);
+        verify(submitFirst, times(2)).click();
+    }
 }

@@ -410,10 +410,12 @@ public class JobApplicationService {
                 java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
                         .withZone(java.time.ZoneId.systemDefault());
         try (CSVPrinter printer = new CSVPrinter(sw, CSVFormat.Builder.create()
-                .setHeader("Company", "Role", "Platform", "Status", "Detail", "Date", "URL")
+                .setHeader("Company", "Role", "Platform", "Status", "Detail", "Date", "URL", "Apply URL")
                 .get())) {
             for (JobApplication app : apps) {
                 String dateCell = app.getCreatedAt() != null ? dateFmt.format(app.getCreatedAt()) : "-";
+                String jobUrl = cleanCsvText(app.getUrl(), "");
+                String directApplyUrl = resolveDirectApplyUrl(app, jobUrl);
                 printer.printRecord(
                         cleanCsvText(app.getCompany(), "Unknown Company"),
                         cleanCsvText(app.getTitle(), "Unknown Role"),
@@ -421,7 +423,8 @@ public class JobApplicationService {
                         cleanCsvText(app.getStatus(), "-"),
                         cleanCsvDetails(app.getDetail(), app.getAiReason()),
                         dateCell,
-                        cleanCsvText(app.getUrl(), "")
+                        jobUrl,
+                        directApplyUrl
                 );
             }
             return sw.toString();
@@ -429,6 +432,17 @@ public class JobApplicationService {
             botLogService.error("EXPORT", "CSV export failed: " + e.getMessage());
             throw new IllegalStateException("CSV export failed", e);
         }
+    }
+
+    static String resolveDirectApplyUrl(JobApplication app, String fallbackUrl) {
+        if (app != null && app.getDetail() != null && !app.getDetail().isBlank()) {
+            java.util.regex.Matcher matcher = Pattern.compile("Career (?:Page|Link):\\s*(https?://\\S+)")
+                    .matcher(app.getDetail());
+            if (matcher.find()) {
+                return matcher.group(1).trim();
+            }
+        }
+        return fallbackUrl != null ? fallbackUrl : "";
     }
 
     private static String cleanCsvDetails(String detail, String aiReason) {

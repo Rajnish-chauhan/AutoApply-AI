@@ -105,15 +105,17 @@ class JobApplicationServiceTest {
         app.setPlatform("LinkedIn");
         app.setStatus("Approval Needed");
         app.setMatchScore(75);
-        app.setDetail("Skipped automatic waiting for 'Full Stack Developer'.\n\nReason: Account sign-in required.\n\nYou can review and submit manually from Approvals when ready.");
+        app.setDetail("Skipped automatic waiting for 'Full Stack Developer'.\n\nReason: Account sign-in required. Career Page: https://careers.papigen.example/apply\n\nYou can review and submit manually from Approvals when ready.");
         when(jobApplicationRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(app));
 
         String csv = service.exportHistoryAsCsv();
         String[] lines = csv.trim().split("\\r?\\n");
         assertEquals(2, lines.length, "Header + 1 single-line data row");
-        assertTrue(lines[0].contains("Company,Role,Platform,Status,Detail,Date,URL"));
+        assertTrue(lines[0].contains("Company,Role,Platform,Status,Detail,Date,URL,Apply URL"));
         assertTrue(lines[1].contains("Papigen"));
         assertTrue(lines[1].contains("Account sign-in required."));
+        assertTrue(lines[1].contains("https://www.linkedin.com/jobs/view/4484917376"));
+        assertTrue(lines[1].contains("https://careers.papigen.example/apply"));
         assertFalse(lines[1].contains("Approvals when ready"), "Boilerplate notice should be stripped");
     }
 }

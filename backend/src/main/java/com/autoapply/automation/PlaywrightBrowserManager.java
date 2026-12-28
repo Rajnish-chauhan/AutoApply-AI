@@ -44,7 +44,8 @@ public class PlaywrightBrowserManager {
 
         BrowserType.LaunchPersistentContextOptions opts = new BrowserType.LaunchPersistentContextOptions()
                 .setHeadless(false)
-                .setIgnoreDefaultArgs(List.of("--enable-automation"));
+                .setChromiumSandbox(true)
+                .setIgnoreDefaultArgs(List.of("--enable-automation", "--no-sandbox"));
 
         if (withRemoteDebug) {
             opts.setArgs(List.of(
