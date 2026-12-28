@@ -233,9 +233,9 @@ public class JobApplicationService {
     public String exportHistoryAsCsv() {
         List<JobApplication> apps = getAllHistory();
         StringWriter sw = new StringWriter();
-        try (CSVPrinter printer = new CSVPrinter(sw, CSVFormat.DEFAULT.builder()
+        try (CSVPrinter printer = new CSVPrinter(sw, CSVFormat.Builder.create()
                 .setHeader("URL", "Title", "Company", "Platform", "Status", "Detail", "Score", "Timestamp")
-                .build())) {
+                .get())) {
             for (JobApplication app : apps) {
                 printer.printRecord(
                         app.getUrl(),

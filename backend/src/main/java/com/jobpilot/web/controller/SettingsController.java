@@ -1,0 +1,171 @@
+package com.jobpilot.web.controller;
+
+import com.jobpilot.ai.AiStatusService;
+import com.jobpilot.ai.DynamicAiClientFactory;
+import com.jobpilot.domain.postgres.entity.SearchSettings;
+import com.jobpilot.service.BotLogService;
+import com.jobpilot.service.ConfigurationService;
+import com.jobpilot.service.LocationHierarchyService;
+import com.jobpilot.web.dto.CloudTestRequest;
+import com.jobpilot.web.dto.SettingsRequest;
+import jakarta.validation.Valid;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/settings")
+public class SettingsController {
+
+    private final ConfigurationService configurationService;
+    private final AiStatusService aiStatusService;
+    private final DynamicAiClientFactory aiClientFactory;
+    private final LocationHierarchyService locationHierarchyService;
+    private final BotLogService botLogService;
+
+    public SettingsController(
+            ConfigurationService configurationService,
+            AiStatusService aiStatusService,
+            DynamicAiClientFactory aiClientFactory,
+            LocationHierarchyService locationHierarchyService,
+            BotLogService botLogService) {
+        this.configurationService = configurationService;
+        this.aiStatusService = aiStatusService;
+        this.aiClientFactory = aiClientFactory;
+        this.locationHierarchyService = locationHierarchyService;
+        this.botLogService = botLogService;
+    }
+
+    @GetMapping
+    public SettingsResponse getSettings() {
+        SearchSettings s = configurationService.getOrCreateSettings();
+        ConfigurationService.DecryptedCredential keyCred =
+                configurationService.getCredential(ConfigurationService.CRED_CLOUD_AI_KEY);
+        ConfigurationService.DecryptedCredential basicCred =
+                configurationService.getCredential(ConfigurationService.CRED_CLOUD_AI_BASIC);
+
+        return new SettingsResponse(
+                s.getQueries(),
+                s.getSkipKeywords(),
+                s.getPreferredLocations(),
+                s.getTargetPlatforms(),
+                s.getMinScore(),
+                s.getMaxJobsPerQuery(),
+                s.getExperienceLevel(),
+                s.getJobType(),
+                s.getLocationType(),
+                s.getLocationScope(),
+                s.getAiProvider(),
+                s.getOllamaBaseUrl(),
+                s.getOllamaModel(),
+                s.getCloudAiPreset(),
+                s.getCloudAiBaseUrl(),
+                s.getCloudAiModel(),
+                s.getCloudAiAuthType(),
+                !keyCred.secret().isBlank(),
+                basicCred.username(),
+                !basicCred.secret().isBlank(),
+                s.isSafeMode(),
+                s.getDailyApplyCap(),
+                s.getMinDelaySeconds(),
+                s.getMaxDelaySeconds()
+        );
+    }
+
+    @PutMapping
+    public SettingsResponse updateSettings(@Valid @RequestBody SettingsRequest req) {
+        SearchSettings updated = new SearchSettings();
+        updated.setQueries(req.queries());
+        updated.setSkipKeywords(req.skipKeywords());
+        updated.setPreferredLocations(req.preferredLocations());
+        updated.setTargetPlatforms(req.targetPlatforms());
+        updated.setMinScore(req.minScore());
+        updated.setMaxJobsPerQuery(req.maxJobsPerQuery());
+        updated.setExperienceLevel(req.experienceLevel());
+        updated.setJobType(req.jobType());
+        updated.setLocationType(req.locationType());
+        updated.setLocationScope(req.locationScope());
+        updated.setAiProvider(req.aiProvider());
+        updated.setOllamaBaseUrl(req.ollamaBaseUrl());
+        updated.setOllamaModel(req.ollamaModel());
+        updated.setCloudAiPreset(req.cloudAiPreset());
+        updated.setCloudAiBaseUrl(req.cloudAiBaseUrl());
+        updated.setCloudAiModel(req.cloudAiModel());
+        updated.setCloudAiAuthType(req.cloudAiAuthType());
+        updated.setSafeMode(req.safeMode());
+        updated.setDailyApplyCap(req.dailyApplyCap());
+        updated.setMinDelaySeconds(req.minDelaySeconds());
+        updated.setMaxDelaySeconds(req.maxDelaySeconds());
+
+        configurationService.saveSettings(updated);
+        if (req.cloudAiApiKey() != null && !req.cloudAiApiKey().isBlank()) {
+            configurationService.saveCredential(ConfigurationService.CRED_CLOUD_AI_KEY, "", req.cloudAiApiKey(), null, null);
+        }
+        if ((req.cloudAiUsername() != null && !req.cloudAiUsername().isBlank())
+                || (req.cloudAiPassword() != null && !req.cloudAiPassword().isBlank())) {
+            configurationService.saveCredential(
+                    ConfigurationService.CRED_CLOUD_AI_BASIC, req.cloudAiUsername(), req.cloudAiPassword(), null, null);
+        }
+        botLogService.info("SETTINGS", "AI & Search settings saved.");
+        return getSettings();
+    }
+
+    @GetMapping("/ollama/models")
+    public List<String> getOllamaModels() {
+        return aiStatusService.getInstalledOllamaModels();
+    }
+
+    @PostMapping("/cloud/test")
+    public Map<String, Object> testCloudConnection(@RequestBody CloudTestRequest req) {
+        String apiKey = (req.apiKey() != null && !req.apiKey().isBlank())
+                ? req.apiKey()
+                : configurationService.getCredential(ConfigurationService.CRED_CLOUD_AI_KEY).secret();
+        String username = (req.username() != null && !req.username().isBlank())
+                ? req.username()
+                : configurationService.getCredential(ConfigurationService.CRED_CLOUD_AI_BASIC).username();
+        String password = (req.password() != null && !req.password().isBlank())
+                ? req.password()
+                : configurationService.getCredential(ConfigurationService.CRED_CLOUD_AI_BASIC).secret();
+
+        try {
+            String reply = aiClientFactory.testCloudConnection(
+                    req.preset(), req.baseUrl(), req.model(), req.authType(), apiKey, username, password);
+            return Map.of("success", true, "message", "Cloud AI (" + req.model() + ") connected successfully!", "reply", reply);
+        } catch (Exception e) {
+            return Map.of("success", false, "message", "Cloud AI test failed: " + e.getMessage());
+        }
+    }
+
+    @GetMapping("/locations")
+    public Map<String, Map<String, List<String>>> getLocations() {
+        return locationHierarchyService.getLocationHierarchy();
+    }
+
+    public record SettingsResponse(
+            List<String> queries,
+            List<String> skipKeywords,
+            List<String> preferredLocations,
+            List<String> targetPlatforms,
+            int minScore,
+            int maxJobsPerQuery,
+            String experienceLevel,
+            String jobType,
+            String locationType,
+            String locationScope,
+            String aiProvider,
+            String ollamaBaseUrl,
+            String ollamaModel,
+            String cloudAiPreset,
+            String cloudAiBaseUrl,
+            String cloudAiModel,
+            String cloudAiAuthType,
+            boolean hasCloudApiKey,
+            String cloudAiUsername,
+            boolean hasCloudPassword,
+            boolean safeMode,
+            int dailyApplyCap,
+            int minDelaySeconds,
+            int maxDelaySeconds) {
+    }
+}
