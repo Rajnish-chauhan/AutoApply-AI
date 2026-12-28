@@ -160,6 +160,11 @@ public class AiRagAssistantService {
             }
             cleanedReply = cleanedReply.replace(rawTag, "").trim();
         }
+        cleanedReply = cleanedReply
+                .replaceAll("(?m)^```(?:json)?\\s*$", "")
+                .replaceAll("\\*\\*\\s*\\*\\*", "")
+                .replaceAll("\\n{3,}", "\n\n")
+                .trim();
 
         saveChatMessage(effectiveSession, "assistant", cleanedReply, executedActions);
         return new RagChatResponse(cleanedReply, executedActions);

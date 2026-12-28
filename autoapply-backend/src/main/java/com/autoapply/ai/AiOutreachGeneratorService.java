@@ -56,6 +56,7 @@ public class AiOutreachGeneratorService {
                 %s
 
                 Keep it professional, engaging, and ready to send over Email or LinkedIn/WhatsApp.
+                Return clean plain text only without Markdown symbols such as **, *, ##, or backticks.
                 """.formatted(
                 recruiterName != null ? recruiterName : "Hiring Manager",
                 role, company,
@@ -64,7 +65,7 @@ public class AiOutreachGeneratorService {
                 String.join(", ", skills),
                 resumeSnippet);
 
-        return aiClientFactory.callWithRetry(prompt);
+        return stripMarkdownForPlainText(aiClientFactory.callWithRetry(prompt));
     }
 
     public String generateCoverLetter(String role, String company) {
@@ -88,7 +89,7 @@ public class AiOutreachGeneratorService {
                 %s
 
                 Draft a clear Subject line and Body. Use paragraph breaks. Keep it short, direct, and professional.
-                Do not include any placeholders like [Date], write the letter ready to send.
+                Do not include placeholders like [Date] and do not use Markdown symbols such as **, *, ##, or backticks. Write the letter ready to send as plain text.
                 """.formatted(
                 role, company,
                 cand.getFullName(), cand.getEmail(), cand.getPhone(),
@@ -96,7 +97,7 @@ public class AiOutreachGeneratorService {
                 expYears,
                 resumeSnippet);
 
-        return aiClientFactory.callWithRetry(prompt);
+        return stripMarkdownForPlainText(aiClientFactory.callWithRetry(prompt));
     }
 
     public TailoredResumeContent generateTailoredResumeContent(
@@ -169,6 +170,20 @@ public class AiOutreachGeneratorService {
             }
         }
         return new TailoredResumeContent(fallbackSummary, fallbackSkills, fallbackBullets);
+    }
+
+    public static String stripMarkdownForPlainText(String text) {
+        if (text == null || text.isBlank()) {
+            return text == null ? "" : text.trim();
+        }
+        String out = text
+                .replaceAll("(?m)^```[a-zA-Z0-9_-]*\\s*$", "")
+                .replaceAll("(?m)^#{1,6}\\s+", "")
+                .replaceAll("\\*\\*(.*?)\\*\\*", "$1")
+                .replaceAll("__(.*?)__", "$1")
+                .replaceAll("`([^`]+)`", "$1")
+                .replace("**", "");
+        return out.replaceAll("\\n{3,}", "\n\n").trim();
     }
 
     public record TailoredResumeContent(String summary, List<String> tailoredSkills, List<String> bulletPoints) {
