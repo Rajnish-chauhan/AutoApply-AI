@@ -26,6 +26,7 @@ import {
 } from 'recharts';
 import { aiApi, dashboardApi } from '../api/client';
 import { MetricCard } from '../components/common/MetricCard';
+import { MarkdownMessage } from '../components/common/MarkdownMessage';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
@@ -453,16 +454,20 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
                 {chatMessages.map((m, idx) => (
                   <div
                     key={idx}
-                    className={`rounded-lg px-3.5 py-2.5 text-sm whitespace-pre-wrap ${
+                    className={`rounded-lg px-3.5 py-2.5 text-sm ${
                       m.role === 'user'
-                        ? 'bg-zinc-800 text-zinc-100 border border-zinc-700/80 ml-8'
+                        ? 'bg-zinc-800 text-zinc-100 border border-zinc-700/80 ml-8 whitespace-pre-wrap'
                         : 'bg-[#111114] border border-zinc-800 text-zinc-200 mr-4'
                     }`}
                   >
                     <p className="text-[11px] font-medium mb-1 text-zinc-400">
                       {m.role === 'user' ? 'You' : 'AutoApply AI'}
                     </p>
-                    <p className="leading-relaxed">{m.content}</p>
+                    {m.role === 'user' ? (
+                      <p className="leading-relaxed">{m.content}</p>
+                    ) : (
+                      <MarkdownMessage content={m.content} />
+                    )}
                     {m.executedCommands?.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {m.executedCommands.map((cmd, cIdx) => (
