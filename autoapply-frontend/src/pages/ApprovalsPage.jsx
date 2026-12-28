@@ -1,22 +1,31 @@
 import { useEffect, useState } from 'react';
-import { Check, X } from 'lucide-react';
+import { Check, X, ExternalLink } from 'lucide-react';
 import { jobsApi } from '../api/client';
+import { Button } from '../components/ui/Button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
+import { Badge } from '../components/ui/Badge';
+import { useToast } from '../components/ui/toastContext';
 
 export function ApprovalsPage({ refreshAll }) {
+  const toast = useToast();
   const [queue, setQueue] = useState([]);
   const [selected, setSelected] = useState(null);
-  const [notice, setNotice] = useState('');
+  const [approving, setApproving] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
 
-  const loadQueue = async () => {
+  const reloadQueue = async () => {
     const data = await jobsApi.getApprovals();
     setQueue(data);
   };
 
   useEffect(() => {
     let active = true;
-    jobsApi.getApprovals().then((data) => {
-      if (active) setQueue(data);
-    });
+    jobsApi
+      .getApprovals()
+      .then((data) => {
+        if (active) setQueue(data);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -24,107 +33,171 @@ export function ApprovalsPage({ refreshAll }) {
 
   const handleApprove = async () => {
     if (!selected) return;
-    await jobsApi.approveJob(selected.id);
-    setNotice(`Approved "${selected.title}" at ${selected.company} — applying in background.`);
-    setSelected(null);
-    await loadQueue();
-    await refreshAll();
+    setApproving(true);
+    try {
+      await jobsApi.approveJob(selected.id);
+      toast.success(`Approved ${selected.title}`, `Applying to ${selected.company} in background.`);
+      setSelected(null);
+      await reloadQueue();
+      await refreshAll();
+    } catch (err) {
+      toast.error('Approval failed', err.response?.data?.detail || err.message);
+    } finally {
+      setApproving(false);
+    }
   };
 
   const handleReject = async () => {
     if (!selected) return;
-    await jobsApi.rejectJob(selected.id);
-    setNotice(`Rejected "${selected.title}" and marked as Manual User Disapproval.`);
-    setSelected(null);
-    await loadQueue();
-    await refreshAll();
+    setRejecting(true);
+    try {
+      await jobsApi.rejectJob(selected.id);
+      toast.info(`Skipped ${selected.title}`, 'Recorded as manually rejected.');
+      setSelected(null);
+      await reloadQueue();
+      await refreshAll();
+    } catch (err) {
+      toast.error('Reject failed', err.response?.data?.detail || err.message);
+    } finally {
+      setRejecting(false);
+    }
   };
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold text-slate-100">Doubt Queue Approvals</h1>
-        {notice && (
-          <span className="text-xs font-medium text-indigo-200 bg-indigo-950/60 border border-indigo-500/30 px-3 py-1.5 rounded-lg">
-            {notice}
-          </span>
-        )}
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Review Queue</h1>
+        <p className="text-xs text-zinc-400 mt-0.5">
+          Borderline matches or paused application forms waiting for confirmation.
+        </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden h-[580px] overflow-y-auto">
-          <table className="w-full text-left border-collapse">
-            <thead className="sticky top-0 bg-[#0c1220] border-b border-slate-800 text-xs font-semibold text-slate-400">
-              <tr>
-                <th className="py-3 px-4">Company</th>
-                <th className="py-3 px-4">Role</th>
-                <th className="py-3 px-4">Score</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/70 text-sm">
-              {queue.length === 0 ? (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <Card className="lg:col-span-6 overflow-hidden flex flex-col h-[580px]">
+          <CardHeader className="border-b border-zinc-800/80 pb-3">
+            <CardTitle>Awaiting Review ({queue.length})</CardTitle>
+          </CardHeader>
+          <div className="flex-1 overflow-y-auto">
+            <table className="w-full text-left border-collapse">
+              <thead className="sticky top-0 bg-zinc-950 border-b border-zinc-800 text-xs font-medium text-zinc-400">
                 <tr>
-                  <td colSpan={3} className="py-10 text-center text-slate-500">
-                    No borderline jobs or ATS form doubts waiting for approval.
-                  </td>
+                  <th className="py-2.5 px-4">Company</th>
+                  <th className="py-2.5 px-4">Role</th>
+                  <th className="py-2.5 px-4">Match</th>
                 </tr>
-              ) : (
-                queue.map((job) => (
-                  <tr
-                    key={job.id}
-                    onClick={() => setSelected(job)}
-                    className={`cursor-pointer transition ${
-                      selected?.id === job.id ? 'bg-indigo-600/20' : 'hover:bg-[#1a2340]/60'
-                    }`}
-                  >
-                    <td className="py-3 px-4 font-semibold text-slate-200">{job.company}</td>
-                    <td className="py-3 px-4 text-slate-200">{job.title}</td>
-                    <td className="py-3 px-4 text-amber-400 font-bold">
-                      {job.matchScore != null ? `${job.matchScore}%` : '—'}
+              </thead>
+              <tbody className="divide-y divide-zinc-800/70 text-sm">
+                {queue.length === 0 ? (
+                  <tr>
+                    <td colSpan={3} className="py-12 text-center text-zinc-500 text-xs">
+                      No pending jobs waiting for review.
                     </td>
                   </tr>
-                ))
+                ) : (
+                  queue.map((job) => (
+                    <tr
+                      key={job.id}
+                      onClick={() => setSelected(job)}
+                      className={`cursor-pointer transition-colors ${
+                        selected?.id === job.id ? 'bg-zinc-800/90' : 'hover:bg-zinc-900/70'
+                      }`}
+                    >
+                      <td className="py-3 px-4 font-medium text-zinc-100">{job.company}</td>
+                      <td className="py-3 px-4 text-zinc-300">{job.title}</td>
+                      <td className="py-3 px-4">
+                        <Badge variant="warning">
+                          {job.matchScore != null ? `${job.matchScore}%` : '—'}
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+
+        <Card className="lg:col-span-6 flex flex-col h-[580px]">
+          <CardHeader className="border-b border-zinc-800/80 pb-3">
+            <CardTitle>{selected ? `${selected.title} · ${selected.company}` : 'Evaluation Preview'}</CardTitle>
+            <CardDescription>Inspect fit reasoning before approving browser submission.</CardDescription>
+          </CardHeader>
+
+          <CardContent className="flex-1 min-h-0 flex flex-col pt-4 gap-4">
+            <div className="flex-1 rounded-md border border-zinc-800 bg-zinc-950 p-4 overflow-y-auto text-sm space-y-3">
+              {selected ? (
+                <>
+                  <div className="grid grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <span className="text-zinc-500 block">Company</span>
+                      <span className="text-zinc-100 font-medium">{selected.company}</span>
+                    </div>
+                    <div>
+                      <span className="text-zinc-500 block">Platform</span>
+                      <span className="text-zinc-100 font-medium">{selected.platform}</span>
+                    </div>
+                    <div>
+                      <span className="text-zinc-500 block">Match Score</span>
+                      <span className="text-amber-300 font-medium">{selected.matchScore ?? '—'}%</span>
+                    </div>
+                    <div>
+                      <span className="text-zinc-500 block">Listing URL</span>
+                      {selected.url ? (
+                        <a
+                          href={selected.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-zinc-200 underline hover:text-zinc-50"
+                        >
+                          Open <ExternalLink className="w-3 h-3" />
+                        </a>
+                      ) : (
+                        <span className="text-zinc-500">—</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="border-t border-zinc-800 pt-3">
+                    <span className="text-xs font-medium text-amber-300 block mb-1">Evaluation Reason</span>
+                    <p className="text-xs text-zinc-200 leading-relaxed">{selected.aiReason || 'N/A'}</p>
+                  </div>
+
+                  {selected.detail && (
+                    <div className="border-t border-zinc-800 pt-3">
+                      <span className="text-xs font-medium text-zinc-400 block mb-1">Details</span>
+                      <p className="text-xs text-zinc-300 whitespace-pre-wrap leading-relaxed">{selected.detail}</p>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <p className="text-xs text-zinc-500 py-6 text-center">
+                  Select an item on the left to inspect its AI fit analysis.
+                </p>
               )}
-            </tbody>
-          </table>
-        </div>
+            </div>
 
-        <div className="bg-[#111827] border border-slate-800/80 rounded-xl p-4 flex flex-col h-[580px]">
-          <h2 className="text-sm font-bold text-slate-100 mb-3">Job Details Preview</h2>
-          <div className="flex-1 bg-[#0c1220] border border-slate-800 rounded-xl p-4 overflow-y-auto text-sm text-slate-200 whitespace-pre-wrap mb-4">
-            {selected ? (
-              <>
-                <p><strong className="text-slate-400">COMPANY:</strong> {selected.company}</p>
-                <p><strong className="text-slate-400">ROLE:</strong> {selected.title}</p>
-                <p><strong className="text-slate-400">MATCH SCORE:</strong> {selected.matchScore ?? '—'}%</p>
-                <p><strong className="text-slate-400">SOURCE:</strong> {selected.platform}</p>
-                <p className="break-all"><strong className="text-slate-400">URL:</strong> {selected.url}</p>
-                <p className="mt-2 text-amber-300"><strong className="text-slate-400">REASON:</strong> {selected.aiReason}</p>
-                <hr className="my-3 border-slate-800" />
-                <p className="text-xs text-slate-300 leading-relaxed">{selected.detail}</p>
-              </>
-            ) : (
-              <span className="text-slate-500">Select a job from the Doubt Queue to inspect AI reasoning.</span>
-            )}
-          </div>
-
-          <div className="flex gap-3">
-            <button
-              onClick={handleApprove}
-              disabled={!selected}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold cursor-pointer disabled:opacity-40"
-            >
-              <Check className="w-4 h-4" /> Approve &amp; Apply
-            </button>
-            <button
-              onClick={handleReject}
-              disabled={!selected}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold cursor-pointer disabled:opacity-40"
-            >
-              <X className="w-4 h-4" /> Reject &amp; Skip
-            </button>
-          </div>
-        </div>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="success"
+                loading={approving}
+                disabled={!selected || rejecting}
+                onClick={handleApprove}
+              >
+                <Check className="w-3.5 h-3.5" />
+                Approve &amp; Apply
+              </Button>
+              <Button
+                variant="destructive"
+                loading={rejecting}
+                disabled={!selected || approving}
+                onClick={handleReject}
+              >
+                <X className="w-3.5 h-3.5" />
+                Reject &amp; Skip
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     </div>
   );

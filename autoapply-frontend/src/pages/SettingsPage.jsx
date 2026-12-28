@@ -1,7 +1,13 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, Zap, Save, Plus } from 'lucide-react';
+import { RefreshCw, Zap, Save, Plus, Eye, EyeOff, CheckCircle2, AlertCircle } from 'lucide-react';
 import { settingsApi } from '../api/client';
 import { TagChipInput } from '../components/common/TagChipInput';
+import { Button } from '../components/ui/Button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
+import { Field, Input, Select } from '../components/ui/Input';
+import { Switch } from '../components/ui/Switch';
+import { Badge } from '../components/ui/Badge';
+import { useToast } from '../components/ui/toastContext';
 
 const CLOUD_PRESETS = {
   'OpenAI / ChatGPT': { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
@@ -13,6 +19,7 @@ const CLOUD_PRESETS = {
 };
 
 export function SettingsPage({ refreshAll }) {
+  const toast = useToast();
   const [form, setForm] = useState(null);
   const [ollamaModels, setOllamaModels] = useState([]);
   const [locations, setLocations] = useState({});
@@ -21,11 +28,19 @@ export function SettingsPage({ refreshAll }) {
   const [city, setCity] = useState('All Cities');
   const [cloudKeyInput, setCloudKeyInput] = useState('');
   const [cloudPassInput, setCloudPassInput] = useState('');
-  const [message, setMessage] = useState('');
+  const [showCloudSecret, setShowCloudSecret] = useState(false);
+
+  const [saving, setSaving] = useState(false);
+  const [refreshingModels, setRefreshingModels] = useState(false);
+  const [testingOllama, setTestingOllama] = useState(false);
+  const [testingCloud, setTestingCloud] = useState(false);
+  const [testBanner, setTestBanner] = useState(null);
 
   useEffect(() => {
+    let active = true;
     Promise.all([settingsApi.get(), settingsApi.getOllamaModels(), settingsApi.getLocations()])
       .then(([s, models, locTree]) => {
+        if (!active) return;
         setForm(s);
         setOllamaModels(models);
         setLocations(locTree);
@@ -37,24 +52,69 @@ export function SettingsPage({ refreshAll }) {
           setStateName(s0);
           setCity(locTree[c0][s0][0]);
         }
+      })
+      .catch((err) => {
+        if (active) toast.error('Failed to load settings', err.message);
       });
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [toast]);
 
   if (!form) {
-    return <div className="text-sm text-slate-400 p-6">Loading AI &amp; Search settings...</div>;
+    return (
+      <div className="rounded-lg border border-zinc-800 bg-[#111114] p-6 text-sm text-zinc-400">
+        Loading workspace preferences...
+      </div>
+    );
   }
 
   const refreshModels = async () => {
-    const models = await settingsApi.getOllamaModels();
-    setOllamaModels(models);
-    if (models.length > 0 && !models.includes(form.ollamaModel)) {
-      setForm({ ...form, ollamaModel: models[0] });
+    setRefreshingModels(true);
+    try {
+      const models = await settingsApi.getOllamaModels();
+      setOllamaModels(models);
+      if (models.length > 0 && !models.includes(form.ollamaModel)) {
+        setForm({ ...form, ollamaModel: models[0] });
+      }
+      if (models.length > 0) {
+        toast.success(`Found ${models.length} local Ollama model(s)`);
+      } else {
+        toast.error('No Ollama models found', 'Check that Ollama is running locally on port 11434.');
+      }
+    } catch (err) {
+      toast.error('Could not reach Ollama', err.message);
+    } finally {
+      setRefreshingModels(false);
     }
-    setMessage(models.length > 0 ? `Detected ${models.length} local Ollama models.` : 'No local Ollama models found (is Ollama running?).');
+  };
+
+  const handleTestOllama = async () => {
+    setTestingOllama(true);
+    setTestBanner(null);
+    try {
+      const res = await settingsApi.testOllamaConnection({
+        baseUrl: form.ollamaBaseUrl,
+        model: form.ollamaModel,
+      });
+      setTestBanner({ ok: res.success, text: res.message });
+      if (res.success) {
+        toast.success('Ollama connected', res.message);
+      } else {
+        toast.error('Ollama test failed', res.message);
+      }
+    } catch (err) {
+      const msg = err.response?.data?.detail || err.message;
+      setTestBanner({ ok: false, text: msg });
+      toast.error('Ollama test failed', msg);
+    } finally {
+      setTestingOllama(false);
+    }
   };
 
   const handlePresetChange = (preset) => {
     const p = CLOUD_PRESETS[preset];
+    setTestBanner(null);
     setForm({
       ...form,
       cloudAiPreset: preset,
@@ -64,17 +124,31 @@ export function SettingsPage({ refreshAll }) {
   };
 
   const handleTestCloud = async () => {
-    setMessage('Testing Cloud AI connection...');
-    const res = await settingsApi.testCloudConnection({
-      preset: form.cloudAiPreset,
-      baseUrl: form.cloudAiBaseUrl,
-      model: form.cloudAiModel,
-      authType: form.cloudAiAuthType,
-      apiKey: cloudKeyInput,
-      username: form.cloudAiUsername,
-      password: cloudPassInput,
-    });
-    setMessage(res.message);
+    setTestingCloud(true);
+    setTestBanner(null);
+    try {
+      const res = await settingsApi.testCloudConnection({
+        preset: form.cloudAiPreset,
+        baseUrl: form.cloudAiBaseUrl,
+        model: form.cloudAiModel,
+        authType: form.cloudAiAuthType,
+        apiKey: cloudKeyInput,
+        username: form.cloudAiUsername,
+        password: cloudPassInput,
+      });
+      setTestBanner({ ok: res.success, text: res.message });
+      if (res.success) {
+        toast.success('Cloud AI connected', res.message);
+      } else {
+        toast.error('Connection failed', res.message);
+      }
+    } catch (err) {
+      const msg = err.response?.data?.detail || err.message;
+      setTestBanner({ ok: false, text: msg });
+      toast.error('Connection failed', msg);
+    } finally {
+      setTestingCloud(false);
+    }
   };
 
   const handleAddLocation = () => {
@@ -96,6 +170,7 @@ export function SettingsPage({ refreshAll }) {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    setSaving(true);
     try {
       const saved = await settingsApi.save({
         ...form,
@@ -105,10 +180,12 @@ export function SettingsPage({ refreshAll }) {
       setForm(saved);
       setCloudKeyInput('');
       setCloudPassInput('');
-      setMessage('All settings saved to PostgreSQL!');
+      toast.success('Settings saved', 'AI provider and search preferences updated.');
       await refreshAll();
     } catch (err) {
-      setMessage(`Error saving settings: ${err.response?.data?.detail || err.message}`);
+      toast.error('Failed to save settings', err.response?.data?.detail || err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -118,385 +195,432 @@ export function SettingsPage({ refreshAll }) {
   return (
     <form onSubmit={handleSave} className="space-y-5 max-w-5xl">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-bold text-slate-100">AI &amp; Search Settings</h1>
-        {message && (
-          <span className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-indigo-950/70 border border-indigo-500/40 text-indigo-200">
-            {message}
-          </span>
-        )}
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-50">AI &amp; Search Preferences</h1>
+          <p className="text-xs text-zinc-400 mt-0.5">
+            Switch between local Ollama or any Cloud API key with identical AutoApply AI behavior.
+          </p>
+        </div>
+        <Button type="submit" loading={saving}>
+          <Save className="w-3.5 h-3.5" />
+          Save Changes
+        </Button>
       </div>
 
-      {/* AI Engine Provider */}
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 space-y-4">
-        <h2 className="text-sm font-bold text-indigo-400 border-b border-slate-800 pb-2">AI Engine Provider</h2>
-        <div className="grid grid-cols-2 gap-2 bg-[#0c1220] p-1 rounded-xl border border-slate-800">
-          {[
-            { id: 'local', label: 'Local Ollama (Offline)' },
-            { id: 'cloud', label: 'Cloud AI / REST API' },
-          ].map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setForm({ ...form, aiProvider: opt.id })}
-              className={`py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
-                form.aiProvider === opt.id ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'
+      <Card>
+        <CardHeader>
+          <CardTitle>AI Engine Provider</CardTitle>
+          <CardDescription>
+            AutoApply AI enforces the same system prompt and workflows across all local and cloud models.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-2 gap-1 rounded-md border border-zinc-800 bg-zinc-950 p-1 max-w-md">
+            {[
+              { id: 'local', label: 'Local Ollama' },
+              { id: 'cloud', label: 'Cloud AI / API Key' },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  setTestBanner(null);
+                  setForm({ ...form, aiProvider: opt.id });
+                }}
+                className={`py-1.5 px-3 rounded-sm text-xs font-medium transition-colors cursor-pointer ${
+                  form.aiProvider === opt.id
+                    ? 'bg-zinc-800 text-zinc-50'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {form.aiProvider === 'local' ? (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <Field label="Ollama Base URL" hint="Default local daemon runs on http://127.0.0.1:11434">
+                  <Input
+                    type="text"
+                    value={form.ollamaBaseUrl || ''}
+                    onChange={(e) => setForm({ ...form, ollamaBaseUrl: e.target.value })}
+                    placeholder="http://127.0.0.1:11434"
+                  />
+                </Field>
+
+                <Field label="Local Model" hint="Pick an installed Ollama tag or type a model name">
+                  <div className="flex gap-2">
+                    <Select
+                      value={form.ollamaModel || 'qwen2.5-coder:7b'}
+                      onChange={(e) => setForm({ ...form, ollamaModel: e.target.value })}
+                      className="flex-1"
+                    >
+                      {!ollamaModels.includes(form.ollamaModel) && form.ollamaModel && (
+                        <option value={form.ollamaModel}>{form.ollamaModel}</option>
+                      )}
+                      {ollamaModels.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </Select>
+                    <Button variant="outline" loading={refreshingModels} onClick={refreshModels}>
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Refresh
+                    </Button>
+                  </div>
+                </Field>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <Button variant="secondary" loading={testingOllama} onClick={handleTestOllama}>
+                  <Zap className="w-3.5 h-3.5" />
+                  Test Ollama Connection
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <Field label="Provider Preset">
+                  <Select value={form.cloudAiPreset} onChange={(e) => handlePresetChange(e.target.value)}>
+                    {Object.keys(CLOUD_PRESETS).map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="API Endpoint URL">
+                  <Input
+                    type="text"
+                    value={form.cloudAiBaseUrl || ''}
+                    onChange={(e) => setForm({ ...form, cloudAiBaseUrl: e.target.value })}
+                  />
+                </Field>
+                <Field label="Model ID">
+                  <Input
+                    type="text"
+                    value={form.cloudAiModel || ''}
+                    onChange={(e) => setForm({ ...form, cloudAiModel: e.target.value })}
+                  />
+                </Field>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1 rounded-md border border-zinc-800 bg-zinc-950 p-1 max-w-md">
+                {[
+                  { id: 'api_key', label: 'API Key / Bearer Token' },
+                  { id: 'user_pass', label: 'Basic Auth' },
+                ].map((auth) => (
+                  <button
+                    key={auth.id}
+                    type="button"
+                    onClick={() => setForm({ ...form, cloudAiAuthType: auth.id })}
+                    className={`py-1.5 px-3 rounded-sm text-xs font-medium transition-colors cursor-pointer ${
+                      form.cloudAiAuthType === auth.id
+                        ? 'bg-zinc-800 text-zinc-50'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {auth.label}
+                  </button>
+                ))}
+              </div>
+
+              {form.cloudAiAuthType === 'api_key' ? (
+                <Field
+                  label={
+                    <span className="inline-flex items-center gap-2">
+                      API Key / Token
+                      {form.hasCloudApiKey && <Badge variant="success">Encrypted key saved</Badge>}
+                    </span>
+                  }
+                >
+                  <div className="relative">
+                    <Input
+                      type={showCloudSecret ? 'text' : 'password'}
+                      value={cloudKeyInput}
+                      onChange={(e) => setCloudKeyInput(e.target.value)}
+                      placeholder={form.hasCloudApiKey ? 'Leave blank to keep saved key...' : 'sk-...'}
+                      className="pr-10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCloudSecret((s) => !s)}
+                      className="absolute right-2.5 top-2.5 text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                      aria-label={showCloudSecret ? 'Hide secret' : 'Show secret'}
+                    >
+                      {showCloudSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </Field>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <Field label="API Username">
+                    <Input
+                      type="text"
+                      value={form.cloudAiUsername || ''}
+                      onChange={(e) => setForm({ ...form, cloudAiUsername: e.target.value })}
+                    />
+                  </Field>
+                  <Field
+                    label={
+                      <span className="inline-flex items-center gap-2">
+                        API Password
+                        {form.hasCloudPassword && <Badge variant="success">Saved</Badge>}
+                      </span>
+                    }
+                  >
+                    <Input
+                      type={showCloudSecret ? 'text' : 'password'}
+                      value={cloudPassInput}
+                      onChange={(e) => setCloudPassInput(e.target.value)}
+                      placeholder={form.hasCloudPassword ? 'Leave blank to keep saved password...' : 'Password...'}
+                    />
+                  </Field>
+                </div>
+              )}
+
+              <Button variant="secondary" loading={testingCloud} onClick={handleTestCloud}>
+                <Zap className="w-3.5 h-3.5" />
+                Test Cloud Connection
+              </Button>
+            </div>
+          )}
+
+          {testBanner && (
+            <div
+              className={`flex items-start gap-2.5 rounded-md border px-3.5 py-2.5 text-xs ${
+                testBanner.ok
+                  ? 'border-emerald-800/70 bg-emerald-950/40 text-emerald-200'
+                  : 'border-red-800/70 bg-red-950/40 text-red-200'
               }`}
             >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-
-        {form.aiProvider === 'local' ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-400 mb-1.5">Ollama Base URL</label>
-              <input
-                type="text"
-                value={form.ollamaBaseUrl || ''}
-                onChange={(e) => setForm({ ...form, ollamaBaseUrl: e.target.value })}
-                className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-              />
+              {testBanner.ok ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0 text-red-400 mt-0.5" />
+              )}
+              <span className="leading-relaxed break-words">{testBanner.text}</span>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-400 mb-1.5">Local Ollama Model</label>
-              <div className="flex gap-2">
-                <select
-                  value={form.ollamaModel || 'qwen2.5:7b'}
-                  onChange={(e) => setForm({ ...form, ollamaModel: e.target.value })}
-                  className="flex-1 rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-                >
-                  {!ollamaModels.includes(form.ollamaModel) && (
-                    <option value={form.ollamaModel}>{form.ollamaModel}</option>
-                  )}
-                  {ollamaModels.map((m) => (
-                    <option key={m} value={m}>{m}</option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={refreshModels}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-indigo-500 text-indigo-300 text-xs font-semibold cursor-pointer hover:bg-indigo-500/20"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" /> Refresh
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1.5">Cloud Provider Preset</label>
-                <select
-                  value={form.cloudAiPreset}
-                  onChange={(e) => handlePresetChange(e.target.value)}
-                  className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-                >
-                  {Object.keys(CLOUD_PRESETS).map((p) => (
-                    <option key={p} value={p}>{p}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1.5">Base API Endpoint URL</label>
-                <input
-                  type="text"
-                  value={form.cloudAiBaseUrl || ''}
-                  onChange={(e) => setForm({ ...form, cloudAiBaseUrl: e.target.value })}
-                  className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1.5">Model Name / ID</label>
-                <input
-                  type="text"
-                  value={form.cloudAiModel || ''}
-                  onChange={(e) => setForm({ ...form, cloudAiModel: e.target.value })}
-                  className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-                />
-              </div>
-            </div>
+          )}
+        </CardContent>
+      </Card>
 
-            <div className="grid grid-cols-2 gap-2 bg-[#0c1220] p-1 rounded-xl border border-slate-800">
-              {[
-                { id: 'api_key', label: 'API Key / Bearer Token' },
-                { id: 'user_pass', label: 'Username & Password (Basic Auth)' },
-              ].map((auth) => (
-                <button
-                  key={auth.id}
-                  type="button"
-                  onClick={() => setForm({ ...form, cloudAiAuthType: auth.id })}
-                  className={`py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                    form.cloudAiAuthType === auth.id ? 'bg-indigo-600 text-white' : 'text-slate-400'
-                  }`}
-                >
-                  {auth.label}
-                </button>
-              ))}
-            </div>
-
-            {form.cloudAiAuthType === 'api_key' ? (
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1.5">
-                  API Key / Token {form.hasCloudApiKey && <span className="text-emerald-400">(Saved Encrypted)</span>}
-                </label>
-                <input
-                  type="password"
-                  value={cloudKeyInput}
-                  onChange={(e) => setCloudKeyInput(e.target.value)}
-                  placeholder={form.hasCloudApiKey ? 'Leave blank to keep saved key...' : 'Enter API key...'}
-                  className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-                />
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1.5">API Username</label>
-                  <input
-                    type="text"
-                    value={form.cloudAiUsername || ''}
-                    onChange={(e) => setForm({ ...form, cloudAiUsername: e.target.value })}
-                    className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1.5">
-                    API Password {form.hasCloudPassword && <span className="text-emerald-400">(Saved)</span>}
-                  </label>
-                  <input
-                    type="password"
-                    value={cloudPassInput}
-                    onChange={(e) => setCloudPassInput(e.target.value)}
-                    placeholder={form.hasCloudPassword ? 'Leave blank to keep saved password...' : 'Enter password...'}
-                    className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-                  />
-                </div>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={handleTestCloud}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
-            >
-              <Zap className="w-3.5 h-3.5" /> Test Connection
-            </button>
-          </div>
-        )}
-      </section>
-
-      {/* Search Queries */}
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 space-y-4">
-        <h2 className="text-sm font-bold text-indigo-400 border-b border-slate-800 pb-2">Job Search Queries</h2>
-        <TagChipInput
-          label="Target Job Queries"
-          items={form.queries}
-          onChange={(queries) => setForm({ ...form, queries })}
-        />
-        <TagChipInput
-          label="Skip Keywords (Reject if present)"
-          items={form.skipKeywords}
-          onChange={(skipKeywords) => setForm({ ...form, skipKeywords })}
-        />
-      </section>
-
-      {/* Geographic Location */}
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 space-y-4">
-        <h2 className="text-sm font-bold text-indigo-400 border-b border-slate-800 pb-2">Geographic Location</h2>
-        <select
-          value={form.locationScope}
-          onChange={(e) => setForm({ ...form, locationScope: e.target.value })}
-          className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-        >
-          <option value="Entire Country">Entire Country</option>
-          <option value="Custom Cities & States">Custom Cities &amp; States</option>
-        </select>
-
-        {form.locationScope === 'Custom Cities & States' && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">Country</label>
-                <select
-                  value={country}
-                  onChange={(e) => {
-                    const c = e.target.value;
-                    setCountry(c);
-                    const s0 = Object.keys(locations[c] || {})[0] || 'All States';
-                    setStateName(s0);
-                    setCity((locations[c]?.[s0] || ['All Cities'])[0]);
-                  }}
-                  className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-xs text-slate-100"
-                >
-                  {Object.keys(locations).map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">State</label>
-                <select
-                  value={stateName}
-                  onChange={(e) => {
-                    const s = e.target.value;
-                    setStateName(s);
-                    setCity((locations[country]?.[s] || ['All Cities'])[0]);
-                  }}
-                  className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-xs text-slate-100"
-                >
-                  {stateList.map((s) => (
-                    <option key={s} value={s}>{s}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">City</label>
-                <select
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-xs text-slate-100"
-                >
-                  {cityList.map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
-              </div>
-              <button
-                type="button"
-                onClick={handleAddLocation}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" /> Add Location
-              </button>
-            </div>
-            <TagChipInput
-              label="Selected Search Locations"
-              items={form.preferredLocations}
-              onChange={(preferredLocations) => setForm({ ...form, preferredLocations })}
-            />
-          </div>
-        )}
-      </section>
-
-      {/* Safety, Thresholds & Target Platforms */}
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 space-y-4">
-        <h2 className="text-sm font-bold text-indigo-400 border-b border-slate-800 pb-2">
-          Account Safety, Thresholds &amp; Platforms
-        </h2>
-
-        <label className="flex items-center gap-3 text-sm font-medium text-slate-200 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={form.safeMode}
-            onChange={(e) => setForm({ ...form, safeMode: e.target.checked })}
-            className="w-4 h-4 accent-indigo-500"
+      <Card>
+        <CardHeader>
+          <CardTitle>Search Queries &amp; Exclusions</CardTitle>
+          <CardDescription>Keywords targeted during discovery and terms that disqualify a job listing.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <TagChipInput
+            label="Target Job Queries"
+            items={form.queries}
+            onChange={(queries) => setForm({ ...form, queries })}
+            placeholder="e.g. Java Spring Boot Developer"
           />
-          Enable Account Safety Mode (Daily Cap &amp; Human Emulation Delays)
-        </label>
+          <TagChipInput
+            label="Skip Keywords"
+            items={form.skipKeywords}
+            onChange={(skipKeywords) => setForm({ ...form, skipKeywords })}
+            placeholder="e.g. Senior Staff, Unpaid, PHP"
+          />
+        </CardContent>
+      </Card>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Daily Cap</label>
-            <input
-              type="number"
-              value={form.dailyApplyCap}
-              onChange={(e) => setForm({ ...form, dailyApplyCap: Number(e.target.value) })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Min Delay (s)</label>
-            <input
-              type="number"
-              value={form.minDelaySeconds}
-              onChange={(e) => setForm({ ...form, minDelaySeconds: Number(e.target.value) })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Max Delay (s)</label>
-            <input
-              type="number"
-              value={form.maxDelaySeconds}
-              onChange={(e) => setForm({ ...form, maxDelaySeconds: Number(e.target.value) })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Min Match Score (%)</label>
-            <input
-              type="number"
-              value={form.minScore}
-              onChange={(e) => setForm({ ...form, minScore: Number(e.target.value) })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Max Jobs / Query</label>
-            <input
-              type="number"
-              value={form.maxJobsPerQuery}
-              onChange={(e) => setForm({ ...form, maxJobsPerQuery: Number(e.target.value) })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
-        </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Geographic Scope</CardTitle>
+          <CardDescription>Restrict job discovery by country or specific cities and states.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <Select
+            value={form.locationScope}
+            onChange={(e) => setForm({ ...form, locationScope: e.target.value })}
+            className="max-w-sm"
+          >
+            <option value="Entire Country">Entire Country</option>
+            <option value="Custom Cities & States">Custom Cities &amp; States</option>
+          </Select>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Experience Level</label>
-            <select
-              value={form.experienceLevel}
-              onChange={(e) => setForm({ ...form, experienceLevel: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-            >
-              {['All', 'Fresher', 'Mid', 'Senior'].map((o) => <option key={o}>{o}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Job Type</label>
-            <select
-              value={form.jobType}
-              onChange={(e) => setForm({ ...form, jobType: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-            >
-              {['All', 'Full-time', 'Internship', 'Contract'].map((o) => <option key={o}>{o}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Location Mode</label>
-            <select
-              value={form.locationType}
-              onChange={(e) => setForm({ ...form, locationType: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-            >
-              {['All', 'Remote', 'On-site', 'Hybrid'].map((o) => <option key={o}>{o}</option>)}
-            </select>
-          </div>
-        </div>
+          {form.locationScope === 'Custom Cities & States' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+                <Field label="Country">
+                  <Select
+                    value={country}
+                    onChange={(e) => {
+                      const c = e.target.value;
+                      setCountry(c);
+                      const s0 = Object.keys(locations[c] || {})[0] || 'All States';
+                      setStateName(s0);
+                      setCity((locations[c]?.[s0] || ['All Cities'])[0]);
+                    }}
+                  >
+                    {Object.keys(locations).map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
 
-        <div className="flex flex-wrap gap-6 pt-2">
-          {['Indeed', 'Naukri', 'LinkedIn'].map((plat) => (
-            <label key={plat} className="inline-flex items-center gap-2 text-sm text-slate-200 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={form.targetPlatforms.includes(plat)}
-                onChange={() => togglePlatform(plat)}
-                className="w-4 h-4 accent-indigo-500"
+                <Field label="State">
+                  <Select
+                    value={stateName}
+                    onChange={(e) => {
+                      const s = e.target.value;
+                      setStateName(s);
+                      setCity((locations[country]?.[s] || ['All Cities'])[0]);
+                    }}
+                  >
+                    {stateList.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+
+                <Field label="City">
+                  <Select value={city} onChange={(e) => setCity(e.target.value)}>
+                    {cityList.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+
+                <Button variant="secondary" onClick={handleAddLocation}>
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Location
+                </Button>
+              </div>
+
+              <TagChipInput
+                label="Selected Locations"
+                items={form.preferredLocations}
+                onChange={(preferredLocations) => setForm({ ...form, preferredLocations })}
               />
-              {plat}
-            </label>
-          ))}
-        </div>
-      </section>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
-      <button
-        type="submit"
-        className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold cursor-pointer"
-      >
-        <Save className="w-4 h-4" /> Save All Settings
-      </button>
+      <Card>
+        <CardHeader>
+          <CardTitle>Safety Controls, Thresholds &amp; Platforms</CardTitle>
+          <CardDescription>Configure daily rate caps, minimum AI fit threshold, and enabled job boards.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <div className="rounded-md border border-zinc-800 bg-zinc-950/60 p-3.5">
+            <Switch
+              checked={Boolean(form.safeMode)}
+              onChange={(checked) => setForm({ ...form, safeMode: checked })}
+              label="Account Safety Mode"
+              description="Enforces daily application cap and randomized human-paced intervals between submissions."
+            />
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            <Field label="Daily Cap">
+              <Input
+                type="number"
+                value={form.dailyApplyCap}
+                onChange={(e) => setForm({ ...form, dailyApplyCap: Number(e.target.value) })}
+              />
+            </Field>
+            <Field label="Min Delay (sec)">
+              <Input
+                type="number"
+                value={form.minDelaySeconds}
+                onChange={(e) => setForm({ ...form, minDelaySeconds: Number(e.target.value) })}
+              />
+            </Field>
+            <Field label="Max Delay (sec)">
+              <Input
+                type="number"
+                value={form.maxDelaySeconds}
+                onChange={(e) => setForm({ ...form, maxDelaySeconds: Number(e.target.value) })}
+              />
+            </Field>
+            <Field label="Min Score (%)">
+              <Input
+                type="number"
+                value={form.minScore}
+                onChange={(e) => setForm({ ...form, minScore: Number(e.target.value) })}
+              />
+            </Field>
+            <Field label="Max Jobs / Query">
+              <Input
+                type="number"
+                value={form.maxJobsPerQuery}
+                onChange={(e) => setForm({ ...form, maxJobsPerQuery: Number(e.target.value) })}
+              />
+            </Field>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <Field label="Experience Level">
+              <Select
+                value={form.experienceLevel}
+                onChange={(e) => setForm({ ...form, experienceLevel: e.target.value })}
+              >
+                {['All', 'Fresher', 'Mid', 'Senior'].map((o) => (
+                  <option key={o}>{o}</option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Employment Type">
+              <Select value={form.jobType} onChange={(e) => setForm({ ...form, jobType: e.target.value })}>
+                {['All', 'Full-time', 'Internship', 'Contract'].map((o) => (
+                  <option key={o}>{o}</option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Workplace Mode">
+              <Select value={form.locationType} onChange={(e) => setForm({ ...form, locationType: e.target.value })}>
+                {['All', 'Remote', 'On-site', 'Hybrid'].map((o) => (
+                  <option key={o}>{o}</option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+
+          <div className="space-y-2">
+            <span className="block text-xs font-medium text-zinc-300">Enabled Platforms</span>
+            <div className="flex flex-wrap gap-2">
+              {['Indeed', 'Naukri', 'LinkedIn'].map((plat) => {
+                const active = form.targetPlatforms.includes(plat);
+                return (
+                  <button
+                    key={plat}
+                    type="button"
+                    onClick={() => togglePlatform(plat)}
+                    className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                      active
+                        ? 'border-zinc-400 bg-zinc-800 text-zinc-50'
+                        : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {plat}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="flex justify-end">
+        <Button type="submit" size="lg" loading={saving}>
+          <Save className="w-4 h-4" />
+          Save All Settings
+        </Button>
+      </div>
     </form>
   );
 }

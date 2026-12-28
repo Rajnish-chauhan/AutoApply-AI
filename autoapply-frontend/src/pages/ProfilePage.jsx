@@ -2,22 +2,41 @@ import { useEffect, useState } from 'react';
 import { Save, Upload, FileCheck } from 'lucide-react';
 import { profileApi } from '../api/client';
 import { TagChipInput } from '../components/common/TagChipInput';
+import { Button } from '../components/ui/Button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
+import { Field, Input, Select } from '../components/ui/Input';
+import { useToast } from '../components/ui/toastContext';
 
 export function ProfilePage() {
+  const toast = useToast();
   const [profile, setProfile] = useState(null);
   const [parsedResume, setParsedResume] = useState({});
-  const [notice, setNotice] = useState('');
+  const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
-    profileApi.get().then((data) => {
-      setProfile(data.profile);
-      setParsedResume(data.parsedResume || {});
-    });
-  }, []);
+    let active = true;
+    profileApi
+      .get()
+      .then((data) => {
+        if (!active) return;
+        setProfile(data.profile);
+        setParsedResume(data.parsedResume || {});
+      })
+      .catch((err) => {
+        if (active) toast.error('Failed to load profile', err.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [toast]);
 
   if (!profile) {
-    return <div className="text-sm text-slate-400 p-6">Loading candidate profile...</div>;
+    return (
+      <div className="rounded-lg border border-zinc-800 bg-[#111114] p-6 text-sm text-zinc-400">
+        Loading candidate profile...
+      </div>
+    );
   }
 
   const qa = profile.qaVault || {};
@@ -25,12 +44,15 @@ export function ProfilePage() {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    setSaving(true);
     try {
       const saved = await profileApi.save(profile);
       setProfile(saved);
-      setNotice('Candidate profile & ATS QA Vault saved to PostgreSQL!');
+      toast.success('Profile saved', 'Candidate details and QA answers updated.');
     } catch (err) {
-      setNotice(`Validation error: ${err.response?.data?.detail || err.message}`);
+      toast.error('Validation error', err.response?.data?.detail || err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -38,7 +60,6 @@ export function ProfilePage() {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
-    setNotice('Uploading and parsing PDF resume via Spring AI into MongoDB...');
     try {
       const res = await profileApi.uploadResume(file);
       setProfile({ ...profile, resumePath: res.resumePath });
@@ -47,9 +68,9 @@ export function ProfilePage() {
         pageCount: res.pageCount,
         preview: res.preview,
       });
-      setNotice(`Resume "${res.fileName}" parsed (${res.pageCount} pages) and indexed!`);
+      toast.success(`Parsed ${res.fileName}`, `Indexed ${res.pageCount} page(s) for AI matching and chat.`);
     } catch (err) {
-      setNotice(`Upload failed: ${err.response?.data?.detail || err.message}`);
+      toast.error('Upload failed', err.response?.data?.detail || err.message);
     } finally {
       setUploading(false);
     }
@@ -58,200 +79,184 @@ export function ProfilePage() {
   return (
     <form onSubmit={handleSave} className="space-y-5 max-w-5xl">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-bold text-slate-100">Candidate Profile</h1>
-        {notice && (
-          <span className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-indigo-950/70 border border-indigo-500/40 text-indigo-200">
-            {notice}
-          </span>
-        )}
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Resume &amp; Profile</h1>
+          <p className="text-xs text-zinc-400 mt-0.5">
+            Used for form autofill, resume PDF parsing, cover letters, and match scoring.
+          </p>
+        </div>
+        <Button type="submit" loading={saving}>
+          <Save className="w-3.5 h-3.5" />
+          Save Profile
+        </Button>
       </div>
 
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 space-y-4">
-        <h2 className="text-sm font-bold text-indigo-400 border-b border-slate-800 pb-2">Personal Information</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Full Name</label>
-            <input
+      <Card>
+        <CardHeader>
+          <CardTitle>Personal Details</CardTitle>
+          <CardDescription>Primary contact details populated into job applications.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Field label="Full Name">
+            <Input
               type="text"
               value={profile.fullName || ''}
               onChange={(e) => setProfile({ ...profile, fullName: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
             />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Email Address</label>
-            <input
+          </Field>
+          <Field label="Email Address">
+            <Input
               type="email"
               value={profile.email || ''}
               onChange={(e) => setProfile({ ...profile, email: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
             />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Phone Number</label>
-            <input
+          </Field>
+          <Field label="Phone Number">
+            <Input
               type="text"
               value={profile.phone || ''}
               onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
             />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Country Code</label>
-            <input
+          </Field>
+          <Field label="Country Code">
+            <Input
               type="text"
               value={profile.countryCode || '+91'}
               onChange={(e) => setProfile({ ...profile, countryCode: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
             />
-          </div>
-        </div>
-      </section>
+          </Field>
+        </CardContent>
+      </Card>
 
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 space-y-4">
-        <h2 className="text-sm font-bold text-indigo-400 border-b border-slate-800 pb-2">
-          Online Presence &amp; Resume PDF
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">LinkedIn URL</label>
-            <input
-              type="text"
-              value={profile.linkedinUrl || ''}
-              onChange={(e) => setProfile({ ...profile, linkedinUrl: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">GitHub URL</label>
-            <input
-              type="text"
-              value={profile.githubUrl || ''}
-              onChange={(e) => setProfile({ ...profile, githubUrl: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Portfolio Website</label>
-            <input
-              type="text"
-              value={profile.portfolioUrl || ''}
-              onChange={(e) => setProfile({ ...profile, portfolioUrl: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Resume PDF Path</label>
-            <div className="flex gap-2">
-              <input
+      <Card>
+        <CardHeader>
+          <CardTitle>Links &amp; Resume PDF</CardTitle>
+          <CardDescription>Upload a PDF resume to parse and index into semantic context.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Field label="LinkedIn URL">
+              <Input
                 type="text"
-                value={profile.resumePath || ''}
-                onChange={(e) => setProfile({ ...profile, resumePath: e.target.value })}
-                className="flex-1 rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
+                value={profile.linkedinUrl || ''}
+                onChange={(e) => setProfile({ ...profile, linkedinUrl: e.target.value })}
               />
-              <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer">
-                <Upload className="w-3.5 h-3.5" />
-                {uploading ? 'Parsing...' : 'Upload PDF'}
-                <input type="file" accept="application/pdf" onChange={handleUploadResume} className="hidden" />
-              </label>
-            </div>
+            </Field>
+            <Field label="GitHub URL">
+              <Input
+                type="text"
+                value={profile.githubUrl || ''}
+                onChange={(e) => setProfile({ ...profile, githubUrl: e.target.value })}
+              />
+            </Field>
+            <Field label="Portfolio Website">
+              <Input
+                type="text"
+                value={profile.portfolioUrl || ''}
+                onChange={(e) => setProfile({ ...profile, portfolioUrl: e.target.value })}
+              />
+            </Field>
+            <Field label="Resume PDF">
+              <div className="flex gap-2">
+                <Input
+                  type="text"
+                  value={profile.resumePath || ''}
+                  onChange={(e) => setProfile({ ...profile, resumePath: e.target.value })}
+                  className="flex-1"
+                  placeholder="Upload PDF or enter local path"
+                />
+                <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs font-medium cursor-pointer shrink-0 transition-colors">
+                  <Upload className="w-3.5 h-3.5" />
+                  {uploading ? 'Parsing...' : 'Upload PDF'}
+                  <input type="file" accept="application/pdf" onChange={handleUploadResume} className="hidden" />
+                </label>
+              </div>
+            </Field>
           </div>
-        </div>
 
-        {parsedResume?.fileName && (
-          <div className="bg-[#0c1220] border border-slate-800 rounded-xl p-3 text-xs text-slate-300 space-y-1">
-            <div className="flex items-center gap-2 font-semibold text-emerald-400">
-              <FileCheck className="w-4 h-4" />
-              MongoDB Indexed Resume: {parsedResume.fileName} ({parsedResume.pageCount} pages)
+          {parsedResume?.fileName && (
+            <div className="rounded-md border border-zinc-800 bg-zinc-950 p-3.5 text-xs space-y-1.5">
+              <div className="flex items-center gap-2 font-medium text-emerald-400">
+                <FileCheck className="w-4 h-4 shrink-0" />
+                <span>
+                  Indexed Resume: {parsedResume.fileName} ({parsedResume.pageCount} pages)
+                </span>
+              </div>
+              <p className="text-zinc-400 leading-relaxed line-clamp-2">{parsedResume.preview}</p>
             </div>
-            <p className="text-slate-400 line-clamp-2">{parsedResume.preview}</p>
-          </div>
-        )}
-      </section>
+          )}
+        </CardContent>
+      </Card>
 
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 space-y-4">
-        <h2 className="text-sm font-bold text-indigo-400 border-b border-slate-800 pb-2">
-          Candidate QA Vault (Smart Form Memory)
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Experience (Years) e.g. 2 or 3.5</label>
-            <input
+      <Card>
+        <CardHeader>
+          <CardTitle>Application Form Answers</CardTitle>
+          <CardDescription>Default responses used automatically during ATS screening questions.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Field label="Total Experience (Years)">
+            <Input
               type="text"
               value={qa.experienceYears || '1'}
               onChange={(e) => setQa({ experienceYears: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
+              placeholder="e.g. 2 or 3.5"
             />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Notice Period</label>
-            <select
-              value={qa.noticePeriod || 'Immediate'}
-              onChange={(e) => setQa({ noticePeriod: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-            >
+          </Field>
+          <Field label="Notice Period">
+            <Select value={qa.noticePeriod || 'Immediate'} onChange={(e) => setQa({ noticePeriod: e.target.value })}>
               {['Immediate', '15 Days', '30 Days', '45 Days', '60 Days', '90 Days'].map((n) => (
                 <option key={n}>{n}</option>
               ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Current Salary / CTC (e.g. 6 or 12.5)</label>
-            <input
+            </Select>
+          </Field>
+          <Field label="Current Compensation (LPA / Annual)">
+            <Input
               type="text"
               value={qa.currentCtc || '0'}
               onChange={(e) => setQa({ currentCtc: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
             />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Expected Salary / CTC (e.g. 8 or 15.5)</label>
-            <input
+          </Field>
+          <Field label="Expected Compensation">
+            <Input
               type="text"
               value={qa.expectedCtc || '0'}
               onChange={(e) => setQa({ expectedCtc: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
             />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Authorized to Work?</label>
-            <select
-              value={qa.workAuthorization || 'Yes'}
-              onChange={(e) => setQa({ workAuthorization: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-            >
+          </Field>
+          <Field label="Authorized to Work">
+            <Select value={qa.workAuthorization || 'Yes'} onChange={(e) => setQa({ workAuthorization: e.target.value })}>
               <option>Yes</option>
               <option>No</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Willing to Relocate?</label>
-            <select
-              value={qa.willingToRelocate || 'Yes'}
-              onChange={(e) => setQa({ willingToRelocate: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-            >
+            </Select>
+          </Field>
+          <Field label="Willing to Relocate">
+            <Select value={qa.willingToRelocate || 'Yes'} onChange={(e) => setQa({ willingToRelocate: e.target.value })}>
               <option>Yes</option>
               <option>No</option>
-            </select>
-          </div>
-        </div>
-      </section>
+            </Select>
+          </Field>
+        </CardContent>
+      </Card>
 
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5">
-        <TagChipInput
-          label="Technical Skills"
-          items={profile.skills || []}
-          onChange={(skills) => setProfile({ ...profile, skills })}
-        />
-      </section>
+      <Card>
+        <CardHeader>
+          <CardTitle>Technical Skills</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <TagChipInput
+            items={profile.skills || []}
+            onChange={(skills) => setProfile({ ...profile, skills })}
+            placeholder="e.g. Java 25, Spring Boot, PostgreSQL, React"
+          />
+        </CardContent>
+      </Card>
 
-      <button
-        type="submit"
-        className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold cursor-pointer"
-      >
-        <Save className="w-4 h-4" /> Save Profile
-      </button>
+      <div className="flex justify-end">
+        <Button type="submit" size="lg" loading={saving}>
+          <Save className="w-4 h-4" />
+          Save Profile
+        </Button>
+      </div>
     </form>
   );
 }

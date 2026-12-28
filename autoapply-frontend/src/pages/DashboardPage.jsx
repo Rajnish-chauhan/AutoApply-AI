@@ -5,8 +5,13 @@ import {
   Pause,
   Send,
   Search,
-  Sparkles,
   CheckCircle2,
+  Trash2,
+  Activity,
+  Ban,
+  TrendingUp,
+  ArrowDownToLine,
+  MessageSquare,
 } from 'lucide-react';
 import {
   PieChart,
@@ -21,9 +26,25 @@ import {
 } from 'recharts';
 import { aiApi, dashboardApi } from '../api/client';
 import { MetricCard } from '../components/common/MetricCard';
+import { Button } from '../components/ui/Button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
+import { Badge } from '../components/ui/Badge';
+import { Input } from '../components/ui/Input';
+import { useToast } from '../components/ui/toastContext';
+
+const STARTER_PROMPTS = [
+  'Who are you and who developed you?',
+  'Summarize my uploaded resume skills',
+  'Search Spring Boot Developer jobs in India',
+];
 
 export function DashboardPage({ metrics, logs, refreshAll }) {
+  const toast = useToast();
   const [logSearch, setLogSearch] = useState('');
+  const [autoScrollLogs, setAutoScrollLogs] = useState(true);
+  const [botBusy, setBotBusy] = useState(false);
+  const [clearingLogs, setClearingLogs] = useState(false);
+  const [clearingChat, setClearingChat] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [chatMessages, setChatMessages] = useState([]);
   const [chatLoading, setChatLoading] = useState(false);
@@ -32,44 +53,79 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
   const chatEndRef = useRef(null);
 
   useEffect(() => {
-    aiApi.getChatHistory()
+    let active = true;
+    aiApi
+      .getChatHistory()
       .then((history) => {
-        if (Array.isArray(history) && history.length > 0) {
+        if (active && Array.isArray(history) && history.length > 0) {
           setChatMessages(history);
         }
       })
       .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
-    logEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [logs.length]);
+    if (autoScrollLogs) {
+      logEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [logs.length, autoScrollLogs]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chatMessages.length]);
+  }, [chatMessages.length, chatLoading]);
 
   const handleToggleBot = async () => {
-    if (metrics.botRunning) {
-      await dashboardApi.stopBot();
-    } else {
-      await dashboardApi.startBot();
+    setBotBusy(true);
+    try {
+      if (metrics.botRunning) {
+        await dashboardApi.stopBot();
+        toast.info('Automation stopped', 'Active browser workflow has been stopped.');
+      } else {
+        await dashboardApi.startBot();
+        toast.success('Automation started', 'Searching matched listings and processing queue.');
+      }
+      await refreshAll();
+    } catch (err) {
+      toast.error('Bot control failed', err.response?.data?.detail || err.message);
+    } finally {
+      setBotBusy(false);
     }
-    await refreshAll();
   };
 
   const handlePauseBot = async () => {
-    await dashboardApi.pauseBot();
-    await refreshAll();
+    setBotBusy(true);
+    try {
+      await dashboardApi.pauseBot();
+      toast.info(metrics.botPaused ? 'Automation resumed' : 'Automation paused');
+      await refreshAll();
+    } catch (err) {
+      toast.error('Pause toggle failed', err.response?.data?.detail || err.message);
+    } finally {
+      setBotBusy(false);
+    }
   };
 
-  const handleSendChat = async (e) => {
-    e.preventDefault();
-    const trimmed = chatInput.trim();
+  const handleClearLogs = async () => {
+    setClearingLogs(true);
+    try {
+      await dashboardApi.clearLogs();
+      await refreshAll();
+      toast.success('Operation logs cleared');
+    } catch (err) {
+      toast.error('Could not clear logs', err.response?.data?.detail || err.message);
+    } finally {
+      setClearingLogs(false);
+    }
+  };
+
+  const submitChatMessage = async (text) => {
+    const trimmed = text.trim();
     if (!trimmed || chatLoading) return;
 
-    const userMsg = { role: 'user', content: trimmed };
-    setChatMessages((prev) => [...prev, userMsg]);
+    setChatMessages((prev) => [...prev, { role: 'user', content: trimmed }]);
     setChatInput('');
     setChatLoading(true);
 
@@ -84,15 +140,35 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
         },
       ]);
       if (res.executedCommands?.length > 0) {
-        refreshAll();
+        await refreshAll();
       }
     } catch (err) {
+      const msg = err.response?.data?.detail || err.message;
       setChatMessages((prev) => [
         ...prev,
-        { role: 'assistant', content: `Error: ${err.response?.data?.detail || err.message}` },
+        { role: 'assistant', content: `Unable to reach AI provider: ${msg}` },
       ]);
+      toast.error('AI request failed', msg);
     } finally {
       setChatLoading(false);
+    }
+  };
+
+  const handleSendChat = async (e) => {
+    e.preventDefault();
+    await submitChatMessage(chatInput);
+  };
+
+  const handleClearChat = async () => {
+    setClearingChat(true);
+    try {
+      await aiApi.clearChatHistory('default');
+      setChatMessages([]);
+      toast.success('Conversation history cleared');
+    } catch (err) {
+      toast.error('Failed to clear chat', err.response?.data?.detail || err.message);
+    } finally {
+      setClearingChat(false);
     }
   };
 
@@ -101,235 +177,329 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
     : logs;
 
   const pieData = [
-    { name: 'Applied', value: metrics.applied || 0, color: '#10b981' },
-    { name: 'Suggested', value: metrics.suggested || 0, color: '#3b82f6' },
-    { name: 'Skipped', value: metrics.skipped || 0, color: '#ef4444' },
+    { name: 'Applied', value: metrics.applied || 0, color: '#34d399' },
+    { name: 'Outreach', value: metrics.suggested || 0, color: '#60a5fa' },
+    { name: 'Skipped', value: metrics.skipped || 0, color: '#52525b' },
   ].filter((d) => d.value > 0);
 
   const barData = [
-    { name: 'Indeed', count: metrics.platforms?.Indeed ?? 0, fill: '#3b82f6' },
-    { name: 'Naukri', count: metrics.platforms?.Naukri ?? 0, fill: '#f59e0b' },
-    { name: 'LinkedIn', count: metrics.platforms?.LinkedIn ?? 0, fill: '#0ea5e9' },
-    { name: 'Web', count: metrics.platforms?.['Web Search'] ?? 0, fill: '#a855f7' },
+    { name: 'Indeed', count: metrics.platforms?.Indeed ?? 0 },
+    { name: 'Naukri', count: metrics.platforms?.Naukri ?? 0 },
+    { name: 'LinkedIn', count: metrics.platforms?.LinkedIn ?? 0 },
+    { name: 'Web', count: metrics.platforms?.['Web Search'] ?? 0 },
   ];
 
+  const getLogTone = (line) => {
+    const lower = line.toLowerCase();
+    if (lower.includes('error') || lower.includes('failed') || lower.includes('exception')) {
+      return 'text-red-400';
+    }
+    if (lower.includes('warn') || lower.includes('paused') || lower.includes('doubt')) {
+      return 'text-amber-300';
+    }
+    if (lower.includes('applied') || lower.includes('success') || lower.includes('completed')) {
+      return 'text-emerald-400';
+    }
+    return 'text-zinc-300';
+  };
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-100">Control Dashboard</h1>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Today: <span className="text-slate-200 font-semibold">{metrics.evaluatedToday}</span> evaluated,{' '}
-            <span className="text-emerald-400 font-semibold">{metrics.matchesToday}</span> matches
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Overview</h1>
+          <p className="text-xs text-zinc-400 mt-0.5 tabular-nums">
+            Today: {metrics.evaluatedToday ?? 0} jobs evaluated · {metrics.matchesToday ?? 0} matched
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <button
+        <div className="flex items-center gap-2">
+          <Button
+            variant={metrics.botRunning ? 'destructive' : 'default'}
+            loading={botBusy}
             onClick={handleToggleBot}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-white transition cursor-pointer ${
-              metrics.botRunning
-                ? 'bg-rose-600 hover:bg-rose-500'
-                : 'bg-indigo-600 hover:bg-indigo-500'
-            }`}
           >
-            {metrics.botRunning ? <Square className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-            {metrics.botRunning ? 'Stop Bot' : 'Start Bot'}
-          </button>
+            {metrics.botRunning ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            {metrics.botRunning ? 'Stop Automation' : 'Start Automation'}
+          </Button>
 
-          <button
+          <Button
+            variant="outline"
+            disabled={!metrics.botRunning || botBusy}
             onClick={handlePauseBot}
-            disabled={!metrics.botRunning}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-              metrics.botPaused
-                ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                : 'bg-amber-600 hover:bg-amber-500 text-white'
-            }`}
           >
-            {metrics.botPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+            {metrics.botPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
             {metrics.botPaused ? 'Resume' : 'Pause'}
-          </button>
+          </Button>
         </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         <MetricCard
           label="Applications Sent"
-          value={metrics.applied}
-          accentClass="text-emerald-400"
-          barClass="bg-emerald-500"
+          value={metrics.applied ?? 0}
+          helper={`${metrics.appliedToday ?? 0} submitted today`}
+          icon={CheckCircle2}
+          valueClassName="text-zinc-50"
         />
         <MetricCard
-          label="Jobs Skipped"
-          value={metrics.skipped}
-          accentClass="text-rose-400"
-          barClass="bg-rose-500"
+          label="Skipped"
+          value={metrics.skipped ?? 0}
+          helper="Filtered by criteria"
+          icon={Ban}
+          valueClassName="text-zinc-300"
         />
         <MetricCard
           label="Total Evaluated"
-          value={metrics.totalEvaluated}
-          accentClass="text-blue-400"
-          barClass="bg-blue-500"
+          value={metrics.totalEvaluated ?? 0}
+          helper={`${metrics.suggested ?? 0} in outreach queue`}
+          icon={Activity}
+          valueClassName="text-zinc-50"
         />
         <MetricCard
-          label="Success Rate"
+          label="Match Rate"
           value={`${metrics.successRate?.toFixed(1) ?? '0.0'}%`}
-          accentClass="text-purple-400"
-          barClass="bg-purple-500"
+          helper={`${metrics.approvalNeeded ?? 0} pending review`}
+          icon={TrendingUp}
+          valueClassName="text-emerald-400"
         />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="space-y-4">
-          {/* Operation Logs */}
-          <div className="bg-[#111827] border border-slate-800/80 rounded-xl p-4 flex flex-col h-72">
-            <div className="flex items-center justify-between gap-3 mb-3">
-              <h2 className="text-sm font-bold text-slate-100">Operation Logs</h2>
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5" />
-                <input
-                  type="text"
-                  value={logSearch}
-                  onChange={(e) => setLogSearch(e.target.value)}
-                  placeholder="Search logs..."
-                  className="bg-[#0c1220] border border-slate-800 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 w-44"
-                />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-6 space-y-4">
+          <Card className="flex flex-col h-[284px]">
+            <CardHeader className="pb-2.5 flex-row items-center justify-between space-y-0 gap-2">
+              <div>
+                <CardTitle>Activity Log</CardTitle>
+                <CardDescription>Real-time events from scraper and AI evaluator</CardDescription>
               </div>
-            </div>
+              <div className="flex items-center gap-1.5">
+                <div className="relative w-36 sm:w-44">
+                  <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-2.5" />
+                  <Input
+                    type="text"
+                    value={logSearch}
+                    onChange={(e) => setLogSearch(e.target.value)}
+                    placeholder="Filter logs..."
+                    className="h-8 pl-8 text-xs"
+                  />
+                </div>
+                <Button
+                  variant={autoScrollLogs ? 'secondary' : 'ghost'}
+                  size="sm"
+                  onClick={() => setAutoScrollLogs((prev) => !prev)}
+                  title="Toggle auto-scroll"
+                >
+                  <ArrowDownToLine className="w-3.5 h-3.5" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  loading={clearingLogs}
+                  onClick={handleClearLogs}
+                  title="Clear logs"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </Button>
+              </div>
+            </CardHeader>
 
-            <div className="flex-1 bg-[#0c1220] border border-slate-800/70 rounded-lg p-3 overflow-y-auto font-mono text-xs text-cyan-300 space-y-1">
-              {filteredLogs.length === 0 ? (
-                <p className="text-slate-500 italic">No operation logs yet. Start the bot or save settings to see live events.</p>
-              ) : (
-                filteredLogs.map((entry, idx) => (
-                  <div key={idx} className="leading-relaxed break-words">
-                    {entry}
-                  </div>
-                ))
-              )}
-              <div ref={logEndRef} />
-            </div>
-          </div>
+            <CardContent className="flex-1 min-h-0 flex flex-col">
+              <div className="flex-1 rounded-md border border-zinc-800 bg-zinc-950 p-3 overflow-y-auto font-mono text-xs space-y-1">
+                {filteredLogs.length === 0 ? (
+                  <p className="text-zinc-500 py-4 text-center">
+                    No activity recorded yet. Start automation or update settings to stream events.
+                  </p>
+                ) : (
+                  filteredLogs.map((entry, idx) => (
+                    <div key={idx} className={`leading-relaxed break-words ${getLogTone(entry)}`}>
+                      {entry}
+                    </div>
+                  ))
+                )}
+                <div ref={logEndRef} />
+              </div>
+            </CardContent>
+          </Card>
 
-          {/* Pipeline Analytics */}
-          <div className="bg-[#111827] border border-slate-800/80 rounded-xl p-4 h-72 flex flex-col">
-            <h2 className="text-sm font-bold text-slate-100 mb-3">Pipeline Analytics</h2>
-            <div className="flex-1 grid grid-cols-2 gap-3 min-h-0">
-              <div className="flex flex-col items-center justify-center">
+          <Card className="flex flex-col h-[284px]">
+            <CardHeader className="pb-2">
+              <CardTitle>Pipeline Breakdown</CardTitle>
+              <CardDescription>Application distribution by outcome and source</CardDescription>
+            </CardHeader>
+            <CardContent className="flex-1 min-h-0 grid grid-cols-2 gap-3 items-center">
+              <div className="flex flex-col items-center justify-center h-full">
                 {pieData.length === 0 ? (
-                  <div className="w-28 h-28 rounded-full border-4 border-slate-800 flex items-center justify-center text-xs text-slate-500">
-                    No Data
+                  <div className="w-24 h-24 rounded-full border-2 border-dashed border-zinc-800 flex items-center justify-center text-xs text-zinc-500">
+                    No data
                   </div>
                 ) : (
-                  <ResponsiveContainer width="100%" height={180}>
+                  <ResponsiveContainer width="100%" height={150}>
                     <PieChart>
                       <Pie
                         data={pieData}
                         dataKey="value"
                         nameKey="name"
-                        innerRadius={38}
-                        outerRadius={62}
+                        innerRadius={34}
+                        outerRadius={56}
                         paddingAngle={3}
+                        stroke="none"
                       >
                         {pieData.map((entry) => (
                           <Cell key={entry.name} fill={entry.color} />
                         ))}
                       </Pie>
                       <Tooltip
-                        contentStyle={{ backgroundColor: '#0c1220', borderColor: '#1e293b', borderRadius: '8px' }}
+                        contentStyle={{
+                          backgroundColor: '#18181b',
+                          borderColor: '#27272a',
+                          borderRadius: '6px',
+                          fontSize: '12px',
+                          color: '#fafafa',
+                        }}
                       />
                     </PieChart>
                   </ResponsiveContainer>
                 )}
-                <span className="text-[11px] text-slate-400">Status Split ({metrics.totalEvaluated} total)</span>
+                <div className="flex flex-wrap justify-center gap-3 mt-1 text-[11px] text-zinc-400">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400" /> Applied
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-blue-400" /> Outreach
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-zinc-600" /> Skipped
+                  </span>
+                </div>
               </div>
 
-              <div className="flex flex-col justify-center">
-                <ResponsiveContainer width="100%" height={180}>
+              <div className="flex flex-col justify-center h-full">
+                <ResponsiveContainer width="100%" height={165}>
                   <BarChart data={barData}>
-                    <XAxis dataKey="name" stroke="#94a3b8" fontSize={11} tickLine={false} />
-                    <YAxis stroke="#94a3b8" fontSize={11} tickLine={false} allowDecimals={false} />
-                    <Tooltip
-                      contentStyle={{ backgroundColor: '#0c1220', borderColor: '#1e293b', borderRadius: '8px' }}
+                    <XAxis dataKey="name" stroke="#71717a" fontSize={11} tickLine={false} axisLine={false} />
+                    <YAxis
+                      stroke="#71717a"
+                      fontSize={11}
+                      tickLine={false}
+                      axisLine={false}
+                      allowDecimals={false}
+                      width={26}
                     />
-                    <Bar dataKey="count" radius={[6, 6, 0, 0]} />
+                    <Tooltip
+                      cursor={{ fill: '#27272a', opacity: 0.4 }}
+                      contentStyle={{
+                        backgroundColor: '#18181b',
+                        borderColor: '#27272a',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                        color: '#fafafa',
+                      }}
+                    />
+                    <Bar dataKey="count" fill="#e4e4e7" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
-                <span className="text-[11px] text-slate-400 text-center">Platform Breakdown</span>
+                <span className="text-[11px] text-zinc-400 text-center">Jobs by Platform</span>
               </div>
-            </div>
-          </div>
+            </CardContent>
+          </Card>
         </div>
 
-        {/* RAG AI Assistant Chat */}
-        <div className="bg-[#111827] border border-slate-800/80 rounded-xl p-4 flex flex-col h-[592px]">
-          <div className="flex items-center gap-2 mb-3">
-            <Sparkles className="w-4 h-4 text-indigo-400" />
-            <h2 className="text-sm font-bold text-slate-100">AI Assistant Chat</h2>
-            <span className="px-2 py-0.5 text-[10px] font-bold rounded-md bg-indigo-600 text-white">
-              SPRING AI RAG
-            </span>
-          </div>
-
-          <div className="flex-1 bg-[#0c1220] border border-slate-800/70 rounded-lg p-3.5 overflow-y-auto space-y-3 mb-3">
-            {chatMessages.length === 0 && (
-              <div className="text-xs text-slate-400 leading-relaxed">
-                Ask me anything about your uploaded PDF resume, past job applications, live job market openings,
-                or tell me to update your search queries or expected CTC (e.g.,{' '}
-                <span className="text-indigo-400 font-medium">&quot;Look for Spring Boot Developer jobs&quot;</span>).
+        <div className="lg:col-span-6">
+          <Card className="flex flex-col h-[584px]">
+            <CardHeader className="pb-3 flex-row items-center justify-between space-y-0 border-b border-zinc-800/80 mb-3">
+              <div className="flex items-center gap-2">
+                <MessageSquare className="w-4 h-4 text-zinc-400" />
+                <div>
+                  <CardTitle>AutoApply AI Assistant</CardTitle>
+                  <CardDescription>Resume Q&amp;A, job search, and workspace controls</CardDescription>
+                </div>
               </div>
-            )}
-            {chatMessages.map((m, idx) => (
-              <div
-                key={idx}
-                className={`rounded-xl px-3.5 py-2.5 text-sm whitespace-pre-wrap ${
-                  m.role === 'user'
-                    ? 'bg-indigo-600/20 border border-indigo-500/30 text-indigo-100 ml-8'
-                    : 'bg-[#111827] border border-slate-800 text-slate-200 mr-6'
-                }`}
-              >
-                <p className="text-[11px] font-bold mb-1 uppercase tracking-wide text-slate-400">
-                  {m.role === 'user' ? 'You' : 'AutoApply AI'}
-                </p>
-                <p className="leading-relaxed">{m.content}</p>
-                {m.executedCommands?.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {m.executedCommands.map((cmd, cIdx) => (
-                      <span
-                        key={cIdx}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                      >
-                        <CheckCircle2 className="w-3 h-3" />
-                        {cmd}
-                      </span>
-                    ))}
+              {chatMessages.length > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  loading={clearingChat}
+                  onClick={handleClearChat}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Clear
+                </Button>
+              )}
+            </CardHeader>
+
+            <CardContent className="flex-1 min-h-0 flex flex-col">
+              <div className="flex-1 rounded-md border border-zinc-800 bg-zinc-950 p-3.5 overflow-y-auto space-y-3 mb-3">
+                {chatMessages.length === 0 && (
+                  <div className="space-y-3 py-2">
+                    <p className="text-xs text-zinc-400 leading-relaxed">
+                      Ask about your uploaded resume, search live openings, or update preferences using natural
+                      language. Works consistently across Local Ollama and Cloud API providers.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {STARTER_PROMPTS.map((prompt) => (
+                        <button
+                          key={prompt}
+                          type="button"
+                          onClick={() => submitChatMessage(prompt)}
+                          className="rounded-md border border-zinc-800 bg-zinc-900/70 px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 transition-colors cursor-pointer text-left"
+                        >
+                          {prompt}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
-              </div>
-            ))}
-            {chatLoading && (
-              <div className="text-xs italic text-slate-400 px-2">AutoApply AI is thinking...</div>
-            )}
-            <div ref={chatEndRef} />
-          </div>
 
-          <form onSubmit={handleSendChat} className="flex gap-2">
-            <input
-              type="text"
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
-              placeholder="Ask about resume, jobs, or settings..."
-              className="flex-1 bg-[#0c1220] border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500"
-            />
-            <button
-              type="submit"
-              disabled={chatLoading}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition cursor-pointer disabled:opacity-50"
-            >
-              <Send className="w-4 h-4" />
-              Send
-            </button>
-          </form>
+                {chatMessages.map((m, idx) => (
+                  <div
+                    key={idx}
+                    className={`rounded-lg px-3.5 py-2.5 text-sm whitespace-pre-wrap ${
+                      m.role === 'user'
+                        ? 'bg-zinc-800 text-zinc-100 border border-zinc-700/80 ml-8'
+                        : 'bg-[#111114] border border-zinc-800 text-zinc-200 mr-4'
+                    }`}
+                  >
+                    <p className="text-[11px] font-medium mb-1 text-zinc-400">
+                      {m.role === 'user' ? 'You' : 'AutoApply AI'}
+                    </p>
+                    <p className="leading-relaxed">{m.content}</p>
+                    {m.executedCommands?.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {m.executedCommands.map((cmd, cIdx) => (
+                          <Badge key={cIdx} variant="success">
+                            <CheckCircle2 className="w-3 h-3" />
+                            {cmd}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+
+                {chatLoading && (
+                  <div className="rounded-lg border border-zinc-800 bg-[#111114] px-3.5 py-2.5 mr-4 text-xs text-zinc-400">
+                    Thinking...
+                  </div>
+                )}
+                <div ref={chatEndRef} />
+              </div>
+
+              <form onSubmit={handleSendChat} className="flex gap-2">
+                <Input
+                  type="text"
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  placeholder="Ask AutoApply AI about your resume, jobs, or settings..."
+                  className="flex-1"
+                />
+                <Button type="submit" loading={chatLoading} disabled={!chatInput.trim()}>
+                  <Send className="w-3.5 h-3.5" />
+                  Send
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
         </div>
       </div>
     </div>

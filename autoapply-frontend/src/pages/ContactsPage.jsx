@@ -1,24 +1,50 @@
 import { useEffect, useState } from 'react';
-import { MessageCircle, Copy, Mail, RefreshCw, Search, Phone } from 'lucide-react';
+import { MessageCircle, Copy, Mail, RefreshCw, Search, Phone, RotateCcw } from 'lucide-react';
 import { contactsApi } from '../api/client';
+import { Button } from '../components/ui/Button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
+import { Field, Input, Textarea } from '../components/ui/Input';
+import { Badge } from '../components/ui/Badge';
+import { useToast } from '../components/ui/toastContext';
 
 export function ContactsPage() {
+  const toast = useToast();
+  const [activeTab, setActiveTab] = useState('directory');
   const [contacts, setContacts] = useState([]);
+  const [outreachLogs, setOutreachLogs] = useState([]);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState(null);
+  const [recipientEmail, setRecipientEmail] = useState('');
   const [pitch, setPitch] = useState('');
-  const [notice, setNotice] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [sendingEmail, setSendingEmail] = useState(false);
 
-  const loadContacts = async (query = search) => {
-    const data = await contactsApi.list(query);
-    setContacts(data);
+  const loadDirectory = async (query = search) => {
+    setLoading(true);
+    try {
+      const [contactList, logList] = await Promise.all([
+        contactsApi.list(query),
+        contactsApi.getOutreachLogs(),
+      ]);
+      setContacts(contactList);
+      setOutreachLogs(logList);
+    } catch (err) {
+      toast.error('Failed to load contacts', err.message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
     let active = true;
-    contactsApi.list('').then((data) => {
-      if (active) setContacts(data);
-    });
+    Promise.all([contactsApi.list(''), contactsApi.getOutreachLogs()])
+      .then(([contactList, logList]) => {
+        if (!active) return;
+        setContacts(contactList);
+        setOutreachLogs(logList);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -26,194 +52,300 @@ export function ContactsPage() {
 
   const handleSearchChange = (val) => {
     setSearch(val);
-    loadContacts(val);
+    void loadDirectory(val);
+  };
+
+  const generatePitch = async (contact) => {
+    setGenerating(true);
+    setPitch(`Drafting outreach pitch for ${contact.recruiterName || 'Hiring Manager'} at ${contact.company}...`);
+    try {
+      const res = await contactsApi.generatePitch(contact.id);
+      setPitch(res.pitch || '');
+    } catch (err) {
+      toast.error('Could not draft pitch', err.response?.data?.detail || err.message);
+      setPitch('');
+    } finally {
+      setGenerating(false);
+    }
   };
 
   const handleSelect = async (contact) => {
     setSelected(contact);
-    setNotice('');
-    setPitch(`Generating personalized pitch for ${contact.recruiterName || 'Hiring Manager'} at ${contact.company}...`);
-    try {
-      const res = await contactsApi.generatePitch(contact.id);
-      setPitch(res.pitch);
-    } catch (err) {
-      setPitch(`Error generating pitch: ${err.message}`);
-    }
+    setRecipientEmail(contact.email || '');
+    await generatePitch(contact);
   };
 
   const handleSendEmail = async () => {
-    if (!selected?.email) {
-      setNotice('No email address recorded for this recruiter.');
+    const email = recipientEmail.trim();
+    if (!selected || !email || !email.includes('@')) {
+      toast.error('Valid recipient email required');
       return;
     }
-    setNotice(`Sending email to ${selected.email}...`);
+    setSendingEmail(true);
     try {
       await contactsApi.sendEmail({
-        toEmail: selected.email,
+        toEmail: email,
         company: selected.company,
         role: selected.role,
         subject: `Application for ${selected.role}`,
         body: pitch,
       });
-      setNotice(`Direct email sent to ${selected.email}!`);
+      toast.success(`Email sent to ${email}`);
+      const logs = await contactsApi.getOutreachLogs();
+      setOutreachLogs(logs);
     } catch (err) {
-      setNotice(`SMTP Error: ${err.response?.data?.detail || err.message}`);
+      toast.error('Email delivery failed', err.response?.data?.detail || err.message);
+    } finally {
+      setSendingEmail(false);
     }
   };
 
   const copyText = async (text, label) => {
     if (!text) return;
     await navigator.clipboard.writeText(text);
-    setNotice(`${label} copied to clipboard.`);
+    toast.success(`${label} copied to clipboard`);
   };
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-bold text-slate-100">Recruiter Contacts &amp; Outreach</h1>
-        <div className="flex items-center gap-2">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-2.5" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => handleSearchChange(e.target.value)}
-              placeholder="Search company, role, email, or phone..."
-              className="bg-[#0c1220] border border-slate-800 rounded-xl pl-8 pr-3 py-1.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500 w-72"
-            />
-          </div>
-          <button
-            onClick={() => loadContacts(search)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#111827] border border-slate-800 hover:bg-[#1a2340] text-slate-300 text-xs font-semibold cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" /> Refresh
-          </button>
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Contacts &amp; Outreach</h1>
+          <p className="text-xs text-zinc-400 mt-0.5">
+            Extracted recruiter contacts, personalized pitches, and sent email history.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {activeTab === 'directory' && (
+            <div className="relative w-64">
+              <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-2.5" />
+              <Input
+                type="text"
+                value={search}
+                onChange={(e) => handleSearchChange(e.target.value)}
+                placeholder="Search company, HR, email..."
+                className="pl-8 h-9 text-xs"
+              />
+            </div>
+          )}
+          <Button variant="outline" size="sm" loading={loading} onClick={() => loadDirectory(search)}>
+            <RefreshCw className="w-3.5 h-3.5" />
+            Refresh
+          </Button>
         </div>
       </div>
 
-      {notice && (
-        <div className="bg-indigo-950/60 border border-indigo-500/30 text-indigo-200 px-4 py-2 rounded-xl text-xs font-medium">
-          {notice}
-        </div>
-      )}
+      <div className="inline-grid grid-cols-2 gap-1 rounded-md border border-zinc-800 bg-zinc-950 p-1">
+        {[
+          { id: 'directory', label: `Directory (${contacts.length})` },
+          { id: 'logs', label: `Sent Emails (${outreachLogs.length})` },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={`px-3 py-1.5 rounded-sm text-xs font-medium transition-colors cursor-pointer ${
+              activeTab === tab.id ? 'bg-zinc-800 text-zinc-50' : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden h-[600px] overflow-y-auto">
-          <table className="w-full text-left border-collapse">
-            <thead className="sticky top-0 bg-[#0c1220] border-b border-slate-800 text-xs font-semibold text-slate-400">
-              <tr>
-                <th className="py-3 px-3">Company</th>
-                <th className="py-3 px-3">Role</th>
-                <th className="py-3 px-3">HR</th>
-                <th className="py-3 px-3">Email</th>
-                <th className="py-3 px-3">Phone</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/70 text-xs">
-              {contacts.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-10 text-center text-slate-500 text-sm">
-                    No recruiter contacts discovered yet.
-                  </td>
-                </tr>
-              ) : (
-                contacts.map((c) => (
-                  <tr
-                    key={c.id}
-                    onClick={() => handleSelect(c)}
-                    className={`cursor-pointer transition ${
-                      selected?.id === c.id ? 'bg-indigo-600/20' : 'hover:bg-[#1a2340]/60'
+      {activeTab === 'directory' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <Card className="lg:col-span-6 overflow-hidden flex flex-col h-[600px]">
+            <div className="flex-1 overflow-y-auto">
+              <table className="w-full text-left border-collapse">
+                <thead className="sticky top-0 bg-zinc-950 border-b border-zinc-800 text-xs font-medium text-zinc-400">
+                  <tr>
+                    <th className="py-2.5 px-3">Company</th>
+                    <th className="py-2.5 px-3">Role</th>
+                    <th className="py-2.5 px-3">Contact</th>
+                    <th className="py-2.5 px-3">Email</th>
+                    <th className="py-2.5 px-3">Phone</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-800/70 text-xs">
+                  {contacts.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-12 text-center text-zinc-500">
+                        No recruiter contacts discovered yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    contacts.map((c) => (
+                      <tr
+                        key={c.id}
+                        onClick={() => handleSelect(c)}
+                        className={`cursor-pointer transition-colors ${
+                          selected?.id === c.id ? 'bg-zinc-800/90' : 'hover:bg-zinc-900/70'
+                        }`}
+                      >
+                        <td className="py-3 px-3 font-medium text-zinc-100">{c.company}</td>
+                        <td className="py-3 px-3 text-zinc-300">{c.role}</td>
+                        <td className="py-3 px-3 text-zinc-300">{c.recruiterName}</td>
+                        <td className="py-3 px-3 text-zinc-400">{c.email || '—'}</td>
+                        <td className="py-3 px-3 text-emerald-400 tabular-nums">{c.phone || '—'}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+
+          <Card className="lg:col-span-6 flex flex-col h-[600px]">
+            <CardHeader className="border-b border-zinc-800/80 pb-3 flex-row items-center justify-between space-y-0">
+              <div>
+                <CardTitle>
+                  {selected ? `${selected.role} · ${selected.company}` : 'Select a Recruiter Contact'}
+                </CardTitle>
+                <CardDescription>
+                  {selected
+                    ? `${selected.recruiterName || 'Hiring Contact'} · Source: ${selected.platform}`
+                    : 'Choose a contact row to draft a message or initiate outreach.'}
+                </CardDescription>
+              </div>
+              {selected && (
+                <Button variant="ghost" size="sm" loading={generating} onClick={() => generatePitch(selected)}>
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Redraft
+                </Button>
+              )}
+            </CardHeader>
+
+            <CardContent className="flex-1 min-h-0 flex flex-col gap-3.5 pt-4 overflow-y-auto">
+              <div className="rounded-md border border-zinc-800 bg-zinc-950 p-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs">
+                  <span className="text-zinc-400">Phone / WhatsApp: </span>
+                  <span className="font-medium text-zinc-100 tabular-nums">{selected?.phone || 'Not listed'}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={selected?.whatsappUrl || '#'}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={(e) => {
+                      if (!selected?.whatsappUrl) e.preventDefault();
+                    }}
+                    className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-xs font-medium border transition-colors ${
+                      selected?.whatsappUrl
+                        ? 'border-emerald-800/70 bg-emerald-950/70 text-emerald-200 hover:bg-emerald-900/80'
+                        : 'border-zinc-800 bg-zinc-900 text-zinc-500 pointer-events-none'
                     }`}
                   >
-                    <td className="py-3 px-3 font-semibold text-slate-200">{c.company}</td>
-                    <td className="py-3 px-3 text-slate-300">{c.role}</td>
-                    <td className="py-3 px-3 text-slate-300">{c.recruiterName}</td>
-                    <td className="py-3 px-3 text-blue-300">{c.email || '—'}</td>
-                    <td className="py-3 px-3 text-emerald-300">{c.phone || '—'}</td>
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    WhatsApp
+                  </a>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!selected?.phone}
+                    onClick={() => copyText(selected?.phone, 'Phone number')}
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    Copy
+                  </Button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Field label="Recipient Email">
+                  <div className="flex gap-2">
+                    <Input
+                      type="email"
+                      disabled={!selected}
+                      value={recipientEmail}
+                      onChange={(e) => setRecipientEmail(e.target.value)}
+                      placeholder="recruiter@company.com"
+                      className="flex-1"
+                    />
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={!recipientEmail}
+                      onClick={() => copyText(recipientEmail, 'Email address')}
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </Button>
+                  </div>
+                </Field>
+              </div>
+
+              <div className="flex-1 min-h-[160px] flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-zinc-300">Outreach Pitch</span>
+                <Textarea
+                  value={pitch}
+                  disabled={!selected}
+                  onChange={(e) => setPitch(e.target.value)}
+                  placeholder="Select a recruiter contact to generate a custom outreach message..."
+                  className="flex-1 resize-none leading-relaxed"
+                />
+              </div>
+
+              <div className="flex justify-end">
+                <Button
+                  size="sm"
+                  loading={sendingEmail}
+                  disabled={!selected || !recipientEmail.trim()}
+                  onClick={handleSendEmail}
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  Send Direct Email
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      ) : (
+        <Card className="overflow-hidden">
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-zinc-800 text-xs font-medium text-zinc-400 bg-zinc-950">
+                    <th className="py-2.5 px-4">Recipient</th>
+                    <th className="py-2.5 px-4">Company</th>
+                    <th className="py-2.5 px-4">Role</th>
+                    <th className="py-2.5 px-4">Subject</th>
+                    <th className="py-2.5 px-4">Status</th>
+                    <th className="py-2.5 px-4">Sent At</th>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 flex flex-col gap-4 h-[600px] overflow-y-auto">
-          <div>
-            <h2 className="text-lg font-bold text-slate-100">
-              {selected ? `${selected.role} @ ${selected.company}` : 'Select a Recruiter Contact'}
-            </h2>
-            <p className="text-xs text-slate-400">
-              {selected
-                ? `Recruiter: ${selected.recruiterName} • Platform: ${selected.platform}`
-                : 'Extracted automatically from job listings via MySQL CRM'}
-            </p>
-          </div>
-
-          <div className="bg-[#0c1220] border border-slate-800 rounded-xl p-3.5 space-y-2.5">
-            <p className="text-xs font-semibold text-slate-300">
-              Phone / WhatsApp: <span className="text-emerald-400">{selected?.phone || 'N/A'}</span>
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <a
-                href={selected?.whatsappUrl || '#'}
-                target="_blank"
-                rel="noreferrer"
-                onClick={(e) => {
-                  if (!selected?.whatsappUrl) e.preventDefault();
-                }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                  selected?.whatsappUrl
-                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                    : 'bg-slate-800 text-slate-500 pointer-events-none'
-                }`}
-              >
-                <MessageCircle className="w-3.5 h-3.5" /> Open WhatsApp Chat
-              </a>
-              <button
-                onClick={() => copyText(selected?.phone, 'Phone number')}
-                disabled={!selected?.phone}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#111827] border border-slate-700 text-slate-300 text-xs font-semibold cursor-pointer disabled:opacity-40"
-              >
-                <Phone className="w-3.5 h-3.5" /> Copy Number
-              </button>
+                </thead>
+                <tbody className="divide-y divide-zinc-800/70 text-sm">
+                  {outreachLogs.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-12 text-center text-zinc-500 text-xs">
+                        No outreach emails sent yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    outreachLogs.map((item) => (
+                      <tr key={item.id} className="hover:bg-zinc-900/60 transition-colors">
+                        <td className="py-3 px-4 font-medium text-zinc-100">{item.recipientEmail}</td>
+                        <td className="py-3 px-4 text-zinc-300">{item.company || '—'}</td>
+                        <td className="py-3 px-4 text-zinc-300">{item.role || '—'}</td>
+                        <td className="py-3 px-4 text-xs text-zinc-400 max-w-xs truncate">{item.subject}</td>
+                        <td className="py-3 px-4">
+                          <Badge variant={item.deliveryStatus === 'SENT' ? 'success' : 'destructive'}>
+                            {item.deliveryStatus}
+                          </Badge>
+                        </td>
+                        <td className="py-3 px-4 text-xs text-zinc-400 whitespace-nowrap tabular-nums">
+                          {item.sentAt ? new Date(item.sentAt).toLocaleString() : '—'}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
             </div>
-          </div>
-
-          <div className="bg-[#0c1220] border border-slate-800 rounded-xl p-3.5 space-y-2.5">
-            <p className="text-xs font-semibold text-slate-300">
-              Email Address: <span className="text-blue-400">{selected?.email || 'N/A'}</span>
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={handleSendEmail}
-                disabled={!selected?.email}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-40"
-              >
-                <Mail className="w-3.5 h-3.5" /> Send Direct Email
-              </button>
-              <button
-                onClick={() => copyText(selected?.email, 'Email address')}
-                disabled={!selected?.email}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#111827] border border-slate-700 text-slate-300 text-xs font-semibold cursor-pointer disabled:opacity-40"
-              >
-                <Copy className="w-3.5 h-3.5" /> Copy Email
-              </button>
-            </div>
-          </div>
-
-          <div className="flex-1 flex flex-col min-h-[180px]">
-            <label className="text-xs font-bold text-slate-300 mb-2">
-              Tailored Cold Email / Outreach Pitch
-            </label>
-            <textarea
-              value={pitch}
-              onChange={(e) => setPitch(e.target.value)}
-              placeholder="Select a recruiter contact to draft a custom pitch..."
-              className="flex-1 w-full bg-[#0c1220] border border-slate-800 rounded-xl p-3 text-sm text-slate-100 resize-none focus:outline-none focus:border-indigo-500"
-            />
-          </div>
-        </div>
-      </div>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

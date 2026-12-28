@@ -1,8 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Save, ShieldCheck } from 'lucide-react';
+import { Save, ShieldCheck, Eye, EyeOff } from 'lucide-react';
 import { credentialsApi } from '../api/client';
+import { Button } from '../components/ui/Button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
+import { Field, Input } from '../components/ui/Input';
+import { Badge } from '../components/ui/Badge';
+import { useToast } from '../components/ui/toastContext';
 
 export function CredentialsPage() {
+  const toast = useToast();
   const [form, setForm] = useState(null);
   const [passwords, setPasswords] = useState({
     indeedPassword: '',
@@ -10,174 +16,168 @@ export function CredentialsPage() {
     linkedinPassword: '',
     smtpPassword: '',
   });
-  const [notice, setNotice] = useState('');
+  const [revealed, setRevealed] = useState({});
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    credentialsApi.get().then(setForm);
-  }, []);
+    let active = true;
+    credentialsApi
+      .get()
+      .then((data) => {
+        if (active) setForm(data);
+      })
+      .catch((err) => {
+        if (active) toast.error('Failed to load credentials', err.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [toast]);
 
   if (!form) {
-    return <div className="text-sm text-slate-400 p-6">Loading credentials...</div>;
+    return (
+      <div className="rounded-lg border border-zinc-800 bg-[#111114] p-6 text-sm text-zinc-400">
+        Loading saved credentials...
+      </div>
+    );
   }
+
+  const toggleReveal = (key) => setRevealed((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const handleSave = async (e) => {
     e.preventDefault();
+    setSaving(true);
     try {
-      const saved = await credentialsApi.save({
-        ...form,
-        ...passwords,
-      });
+      const saved = await credentialsApi.save({ ...form, ...passwords });
       setForm(saved);
       setPasswords({ indeedPassword: '', naukriPassword: '', linkedinPassword: '', smtpPassword: '' });
-      setNotice('Credentials encrypted with AES-256-GCM and stored in PostgreSQL!');
+      toast.success('Credentials saved', 'All passwords encrypted with AES-256-GCM at rest.');
     } catch (err) {
-      setNotice(`Error saving credentials: ${err.message}`);
+      toast.error('Failed to save credentials', err.response?.data?.detail || err.message);
+    } finally {
+      setSaving(false);
     }
   };
+
+  const renderSecretField = (label, keyName, hasSaved, placeholderText) => (
+    <Field
+      label={
+        <span className="inline-flex items-center gap-2">
+          {label}
+          {hasSaved && <Badge variant="success">Saved</Badge>}
+        </span>
+      }
+    >
+      <div className="relative">
+        <Input
+          type={revealed[keyName] ? 'text' : 'password'}
+          value={passwords[keyName]}
+          onChange={(e) => setPasswords({ ...passwords, [keyName]: e.target.value })}
+          placeholder={hasSaved ? 'Leave blank to keep existing secret' : placeholderText}
+          className="pr-10"
+        />
+        <button
+          type="button"
+          onClick={() => toggleReveal(keyName)}
+          className="absolute right-2.5 top-2.5 text-zinc-400 hover:text-zinc-200 cursor-pointer"
+          aria-label={`Toggle ${label} visibility`}
+        >
+          {revealed[keyName] ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+        </button>
+      </div>
+    </Field>
+  );
 
   return (
     <form onSubmit={handleSave} className="space-y-5 max-w-4xl">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-100">Credentials &amp; SMTP</h1>
-          <p className="text-xs text-slate-400 flex items-center gap-1 mt-0.5">
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Accounts &amp; SMTP</h1>
+          <p className="text-xs text-zinc-400 flex items-center gap-1.5 mt-0.5">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            All secrets are AES-256-GCM encrypted at rest in PostgreSQL.
+            Protected with AES-256-GCM encryption at rest.
           </p>
         </div>
-        {notice && (
-          <span className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-emerald-950/60 border border-emerald-500/30 text-emerald-300">
-            {notice}
-          </span>
-        )}
+        <Button type="submit" loading={saving}>
+          <Save className="w-3.5 h-3.5" />
+          Save Credentials
+        </Button>
       </div>
 
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 space-y-4">
-        <h2 className="text-sm font-bold text-indigo-400 border-b border-slate-800 pb-2">
-          Job Board Session Logins
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Indeed Username / Email</label>
-            <input
+      <Card>
+        <CardHeader>
+          <CardTitle>Job Board Sessions</CardTitle>
+          <CardDescription>Optional portal credentials used when browser automation signs in.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Field label="Indeed Email / Username">
+            <Input
               type="text"
               value={form.indeedEmail || ''}
               onChange={(e) => setForm({ ...form, indeedEmail: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
             />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">
-              Indeed Password {form.hasIndeedPassword && <span className="text-emerald-400">(Saved)</span>}
-            </label>
-            <input
-              type="password"
-              value={passwords.indeedPassword}
-              onChange={(e) => setPasswords({ ...passwords, indeedPassword: e.target.value })}
-              placeholder={form.hasIndeedPassword ? 'Leave blank to keep saved...' : 'Enter password...'}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
+          </Field>
+          {renderSecretField('Indeed Password', 'indeedPassword', form.hasIndeedPassword, 'Enter password...')}
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Naukri Username / Email</label>
-            <input
+          <Field label="Naukri Email / Username">
+            <Input
               type="text"
               value={form.naukriEmail || ''}
               onChange={(e) => setForm({ ...form, naukriEmail: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
             />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">
-              Naukri Password {form.hasNaukriPassword && <span className="text-emerald-400">(Saved)</span>}
-            </label>
-            <input
-              type="password"
-              value={passwords.naukriPassword}
-              onChange={(e) => setPasswords({ ...passwords, naukriPassword: e.target.value })}
-              placeholder={form.hasNaukriPassword ? 'Leave blank to keep saved...' : 'Enter password...'}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
+          </Field>
+          {renderSecretField('Naukri Password', 'naukriPassword', form.hasNaukriPassword, 'Enter password...')}
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">LinkedIn Username / Email</label>
-            <input
+          <Field label="LinkedIn Email / Username">
+            <Input
               type="text"
               value={form.linkedinEmail || ''}
               onChange={(e) => setForm({ ...form, linkedinEmail: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
             />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">
-              LinkedIn Password {form.hasLinkedinPassword && <span className="text-emerald-400">(Saved)</span>}
-            </label>
-            <input
-              type="password"
-              value={passwords.linkedinPassword}
-              onChange={(e) => setPasswords({ ...passwords, linkedinPassword: e.target.value })}
-              placeholder={form.hasLinkedinPassword ? 'Leave blank to keep saved...' : 'Enter password...'}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
-        </div>
-      </section>
+          </Field>
+          {renderSecretField('LinkedIn Password', 'linkedinPassword', form.hasLinkedinPassword, 'Enter password...')}
+        </CardContent>
+      </Card>
 
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 space-y-4">
-        <h2 className="text-sm font-bold text-indigo-400 border-b border-slate-800 pb-2">
-          SMTP Outreach Mail Server
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">SMTP Host (e.g. smtp.gmail.com)</label>
-            <input
+      <Card>
+        <CardHeader>
+          <CardTitle>Outbound SMTP Mailer</CardTitle>
+          <CardDescription>Used for sending recruiter outreach pitches and direct resume emails.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Field label="SMTP Host">
+            <Input
               type="text"
               value={form.smtpServer || ''}
               onChange={(e) => setForm({ ...form, smtpServer: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
+              placeholder="smtp.gmail.com"
             />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">SMTP Port (default 587)</label>
-            <input
+          </Field>
+          <Field label="SMTP Port">
+            <Input
               type="number"
               value={form.smtpPort || 587}
               onChange={(e) => setForm({ ...form, smtpPort: Number(e.target.value) })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
             />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">Sender Email Address</label>
-            <input
+          </Field>
+          <Field label="Sender Email">
+            <Input
               type="email"
               value={form.smtpEmail || ''}
               onChange={(e) => setForm({ ...form, smtpEmail: e.target.value })}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
+              placeholder="you@gmail.com"
             />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">
-              Email App Password {form.hasSmtpPassword && <span className="text-emerald-400">(Saved)</span>}
-            </label>
-            <input
-              type="password"
-              value={passwords.smtpPassword}
-              onChange={(e) => setPasswords({ ...passwords, smtpPassword: e.target.value })}
-              placeholder={form.hasSmtpPassword ? 'Leave blank to keep saved...' : 'Enter app password...'}
-              className="w-full rounded-lg bg-[#0c1220] border border-slate-800 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
-        </div>
-      </section>
+          </Field>
+          {renderSecretField('App Password', 'smtpPassword', form.hasSmtpPassword, 'Enter SMTP app password...')}
+        </CardContent>
+      </Card>
 
-      <button
-        type="submit"
-        className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold cursor-pointer"
-      >
-        <Save className="w-4 h-4" /> Save Credentials
-      </button>
+      <div className="flex justify-end">
+        <Button type="submit" size="lg" loading={saving}>
+          <Save className="w-4 h-4" />
+          Save Credentials
+        </Button>
+      </div>
     </form>
   );
 }
