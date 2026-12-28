@@ -13,6 +13,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { settingsApi } from '../api/client';
+import { serializeSnapshot, hasUnsavedChanges } from '../utils/formState';
 import { TagChipInput } from '../components/common/TagChipInput';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
@@ -63,10 +64,12 @@ export function SettingsPage({ refreshAll }) {
   const [showCloudSecret, setShowCloudSecret] = useState(false);
 
   const [saving, setSaving] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState(null);
   const [testingOllama, setTestingOllama] = useState(false);
   const [testingCloud, setTestingCloud] = useState(false);
   const [testBanner, setTestBanner] = useState(null);
+
+  const dirty = hasUnsavedChanges(form, savedSnapshot, { cloudKeyInput, cloudPassInput });
 
   useEffect(() => {
     let active = true;
@@ -74,6 +77,7 @@ export function SettingsPage({ refreshAll }) {
       .then(([s, locTree]) => {
         if (!active) return;
         setForm(s);
+        setSavedSnapshot(serializeSnapshot(s));
         setLocations(locTree);
         const countries = Object.keys(locTree);
         if (countries.length > 0) {
@@ -101,8 +105,38 @@ export function SettingsPage({ refreshAll }) {
   }
 
   const updateForm = (patch) => {
-    setDirty(true);
     setForm((prev) => ({ ...prev, ...patch }));
+  };
+
+  const validateSettings = (targetForm) => {
+    const dailyApplyCap = targetForm.dailyApplyCap === '' ? 25 : Number(targetForm.dailyApplyCap);
+    const minDelaySeconds = targetForm.minDelaySeconds === '' ? 15 : Number(targetForm.minDelaySeconds);
+    const maxDelaySeconds = targetForm.maxDelaySeconds === '' ? 45 : Number(targetForm.maxDelaySeconds);
+    const minScore = targetForm.minScore === '' ? 70 : Number(targetForm.minScore);
+    const maxJobsPerQuery = targetForm.maxJobsPerQuery === '' ? 10 : Number(targetForm.maxJobsPerQuery);
+
+    if (!Number.isFinite(dailyApplyCap) || dailyApplyCap < 1 || dailyApplyCap > 500) {
+      return { title: 'Invalid Daily Cap', message: 'Daily Cap must be between 1 and 500.' };
+    }
+    if (!Number.isFinite(minScore) || minScore < 0 || minScore > 100) {
+      return { title: 'Invalid Min Score', message: 'Minimum match score must be between 0 and 100.' };
+    }
+    if (!Number.isFinite(maxJobsPerQuery) || maxJobsPerQuery < 1 || maxJobsPerQuery > 10000) {
+      return { title: 'Invalid Max Jobs / Query', message: 'Value must be between 1 and 10000.' };
+    }
+    if (!Number.isFinite(minDelaySeconds) || minDelaySeconds < 1 || minDelaySeconds > 300) {
+      return { title: 'Invalid Min Delay', message: 'Min delay must be between 1 and 300 seconds.' };
+    }
+    if (!Number.isFinite(maxDelaySeconds) || maxDelaySeconds < 1 || maxDelaySeconds > 600) {
+      return { title: 'Invalid Max Delay', message: 'Max delay must be between 1 and 600 seconds.' };
+    }
+    if (minDelaySeconds > maxDelaySeconds) {
+      return { title: 'Invalid delay range', message: 'Min delay cannot exceed max delay.' };
+    }
+    if (!targetForm.targetPlatforms || targetForm.targetPlatforms.length === 0) {
+      return { title: 'Platform required', message: 'Enable at least one job platform (Indeed, Naukri, or LinkedIn).' };
+    }
+    return null;
   };
 
   const persistForm = async (formOverride = form, clearSecrets = true) => {
@@ -129,13 +163,28 @@ export function SettingsPage({ refreshAll }) {
       cloudAiPassword: cloudPassInput,
     });
     setForm(saved);
-    setDirty(false);
+    setSavedSnapshot(serializeSnapshot(saved));
     if (clearSecrets) {
       setCloudKeyInput('');
       setCloudPassInput('');
     }
     await refreshAll();
     return saved;
+  };
+
+  const persistTestedProvider = async (nextForm, clearSecrets, successTitle, successMsg) => {
+    const validationErr = validateSettings(nextForm);
+    if (validationErr) {
+      setForm(nextForm);
+      toast.info(`${successTitle}, not saved yet`, validationErr.message);
+      return;
+    }
+    try {
+      await persistForm(nextForm, clearSecrets);
+      toast.success(successTitle, successMsg);
+    } catch (saveErr) {
+      toast.info(`${successTitle}, save failed`, saveErr.response?.data?.detail || saveErr.message);
+    }
   };
 
   const handleTestOllama = async () => {
@@ -150,8 +199,12 @@ export function SettingsPage({ refreshAll }) {
       });
       setTestBanner({ ok: res.success, text: res.message });
       if (res.success) {
-        await persistForm({ ...form, aiProvider: 'local', ollamaBaseUrl: targetUrl, ollamaModel: targetModel }, false);
-        toast.success('Ollama active', res.message);
+        await persistTestedProvider(
+          { ...form, aiProvider: 'local', ollamaBaseUrl: targetUrl, ollamaModel: targetModel },
+          false,
+          'Ollama active',
+          res.message,
+        );
       } else {
         toast.error('Ollama test failed', res.message);
       }
@@ -175,11 +228,10 @@ export function SettingsPage({ refreshAll }) {
   };
 
   const handleCloudKeyChange = (rawVal) => {
-    setDirty(true);
     setCloudKeyInput(rawVal);
     const clean = sanitizeApiKey(rawVal);
     const detected = detectPresetFromKey(clean);
-    if (detected && form.cloudAiPreset === 'OpenAI / ChatGPT' && detected !== form.cloudAiPreset) {
+    if (detected && form.cloudAiPreset !== 'Custom Endpoint' && detected !== form.cloudAiPreset) {
       const p = CLOUD_PRESETS[detected];
       updateForm({
         cloudAiPreset: detected,
@@ -213,8 +265,7 @@ export function SettingsPage({ refreshAll }) {
       });
       setTestBanner({ ok: res.success, text: res.message });
       if (res.success) {
-        await persistForm({ ...form, aiProvider: 'cloud' }, true);
-        toast.success('Cloud AI active', res.message);
+        await persistTestedProvider({ ...form, aiProvider: 'cloud' }, true, 'Cloud AI active', res.message);
       } else {
         toast.error('Connection failed', res.message);
       }
@@ -256,34 +307,9 @@ export function SettingsPage({ refreshAll }) {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    const dailyApplyCap = form.dailyApplyCap === '' ? 25 : Number(form.dailyApplyCap);
-    const minDelaySeconds = form.minDelaySeconds === '' ? 15 : Number(form.minDelaySeconds);
-    const maxDelaySeconds = form.maxDelaySeconds === '' ? 45 : Number(form.maxDelaySeconds);
-    const minScore = form.minScore === '' ? 70 : Number(form.minScore);
-    const maxJobsPerQuery = form.maxJobsPerQuery === '' ? 10 : Number(form.maxJobsPerQuery);
-
-    if (!Number.isFinite(dailyApplyCap) || dailyApplyCap < 1 || dailyApplyCap > 500) {
-      toast.error('Invalid Daily Cap', 'Daily Cap must be between 1 and 500.');
-      return;
-    }
-    if (!Number.isFinite(minScore) || minScore < 0 || minScore > 100) {
-      toast.error('Invalid Min Score', 'Minimum match score must be between 0 and 100.');
-      return;
-    }
-    if (!Number.isFinite(maxJobsPerQuery) || maxJobsPerQuery < 1 || maxJobsPerQuery > 10000) {
-      toast.error('Invalid Max Jobs / Query', 'Value must be between 1 and 10000.');
-      return;
-    }
-    if (!Number.isFinite(minDelaySeconds) || minDelaySeconds < 1 || minDelaySeconds > 300) {
-      toast.error('Invalid Min Delay', 'Min delay must be between 1 and 300 seconds.');
-      return;
-    }
-    if (!Number.isFinite(maxDelaySeconds) || maxDelaySeconds < 1 || maxDelaySeconds > 600) {
-      toast.error('Invalid Max Delay', 'Max delay must be between 1 and 600 seconds.');
-      return;
-    }
-    if (minDelaySeconds > maxDelaySeconds) {
-      toast.error('Invalid delay range', 'Min delay cannot exceed max delay.');
+    const validationErr = validateSettings(form);
+    if (validationErr) {
+      toast.error(validationErr.title, validationErr.message);
       return;
     }
 
@@ -463,10 +489,7 @@ export function SettingsPage({ refreshAll }) {
                     <Input
                       type={showCloudSecret ? 'text' : 'password'}
                       value={cloudPassInput}
-                      onChange={(e) => {
-                        setDirty(true);
-                        setCloudPassInput(e.target.value);
-                      }}
+                      onChange={(e) => setCloudPassInput(e.target.value)}
                       placeholder={form.hasCloudPassword ? 'Leave blank to keep saved password...' : 'Password...'}
                     />
                   </Field>

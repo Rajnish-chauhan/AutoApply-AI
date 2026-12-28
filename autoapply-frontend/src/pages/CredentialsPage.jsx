@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ShieldCheck, Eye, EyeOff, Link2, Globe, MailCheck } from 'lucide-react';
 import { credentialsApi } from '../api/client';
+import { serializeSnapshot, hasUnsavedChanges } from '../utils/formState';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
 import { Field, Input } from '../components/ui/Input';
 import { Badge } from '../components/ui/Badge';
@@ -24,14 +25,19 @@ export function CredentialsPage() {
   });
   const [revealed, setRevealed] = useState({});
   const [saving, setSaving] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState(null);
+
+  const dirty = hasUnsavedChanges(form, savedSnapshot, passwords);
 
   useEffect(() => {
     let active = true;
     credentialsApi
       .get()
       .then((data) => {
-        if (active) setForm(data);
+        if (active) {
+          setForm(data);
+          setSavedSnapshot(serializeSnapshot(data));
+        }
       })
       .catch((err) => {
         if (active) toast.error('Failed to load credentials', err.message);
@@ -50,12 +56,10 @@ export function CredentialsPage() {
   }
 
   const updateForm = (patch) => {
-    setDirty(true);
     setForm((prev) => ({ ...prev, ...patch }));
   };
 
   const updatePassword = (keyName, value) => {
-    setDirty(true);
     setPasswords((prev) => ({ ...prev, [keyName]: value }));
   };
 
@@ -86,7 +90,7 @@ export function CredentialsPage() {
       });
       setForm(saved);
       setPasswords({ indeedPassword: '', naukriPassword: '', linkedinPassword: '', smtpPassword: '' });
-      setDirty(false);
+      setSavedSnapshot(serializeSnapshot(saved));
       toast.success('Connected accounts saved', 'All credentials are encrypted with AES-256-GCM at rest.');
     } catch (err) {
       toast.error('Failed to save accounts', err.response?.data?.detail || err.message);

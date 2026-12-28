@@ -80,6 +80,16 @@ export function SuggestionsPage({ refreshAll }) {
     return match ? match[0] : '';
   };
 
+  const restoreAttachment = (attachmentPath) => {
+    if (!attachmentPath) return null;
+    const fileName = attachmentPath.split(/[\\/]/).pop();
+    return {
+      filePath: attachmentPath,
+      fileName,
+      downloadUrl: `/api/ai/tailor-resume/download/${encodeURIComponent(fileName)}`,
+    };
+  };
+
   const generateAiDraft = async (targetRole, targetCompany, forceClearBody = false) => {
     const safeRole = targetRole?.trim();
     const safeCompany = targetCompany?.trim();
@@ -117,10 +127,7 @@ export function SuggestionsPage({ refreshAll }) {
       setRecipientEmail(savedDraft.recipientEmail || extractEmailFromJob(job));
       setSubject(savedDraft.subject || `Application for ${job.title}`);
       setBody(savedDraft.body || '');
-      if (savedDraft.attachmentPath) {
-        const fileName = savedDraft.attachmentPath.split(/[\\/]/).pop();
-        setTailoredPdf({ filePath: savedDraft.attachmentPath, fileName });
-      }
+      setTailoredPdf(restoreAttachment(savedDraft.attachmentPath));
       return;
     }
 
@@ -140,12 +147,7 @@ export function SuggestionsPage({ refreshAll }) {
     setRole(draftItem.role || '');
     setSubject(draftItem.subject || '');
     setBody(draftItem.body || '');
-    if (draftItem.attachmentPath) {
-      const fileName = draftItem.attachmentPath.split(/[\\/]/).pop();
-      setTailoredPdf({ filePath: draftItem.attachmentPath, fileName });
-    } else {
-      setTailoredPdf(null);
-    }
+    setTailoredPdf(restoreAttachment(draftItem.attachmentPath));
   };
 
   const handleStartCompose = () => {

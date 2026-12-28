@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Upload, FileCheck, UserCircle, User, FileText, ClipboardList, Code2 } from 'lucide-react';
 import { profileApi } from '../api/client';
+import { serializeSnapshot, hasUnsavedChanges } from '../utils/formState';
 import { TagChipInput } from '../components/common/TagChipInput';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Field, Input, Select } from '../components/ui/Input';
@@ -13,7 +14,9 @@ export function ProfilePage() {
   const [parsedResume, setParsedResume] = useState({});
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState(null);
+
+  const dirty = hasUnsavedChanges(profile, savedSnapshot);
 
   useEffect(() => {
     let active = true;
@@ -22,6 +25,7 @@ export function ProfilePage() {
       .then((data) => {
         if (!active) return;
         setProfile(data.profile);
+        setSavedSnapshot(serializeSnapshot(data.profile));
         setParsedResume(data.parsedResume || {});
       })
       .catch((err) => {
@@ -42,11 +46,9 @@ export function ProfilePage() {
 
   const qa = profile.qaVault || {};
   const updateProfile = (patch) => {
-    setDirty(true);
     setProfile((prev) => ({ ...prev, ...patch }));
   };
   const setQa = (patch) => {
-    setDirty(true);
     setProfile((prev) => ({ ...prev, qaVault: { ...(prev.qaVault || {}), ...patch } }));
   };
 
@@ -73,7 +75,7 @@ export function ProfilePage() {
       };
       const saved = await profileApi.save(cleanProfile);
       setProfile(saved);
-      setDirty(false);
+      setSavedSnapshot(serializeSnapshot(saved));
       toast.success('Profile saved', 'Candidate details and QA answers updated.');
     } catch (err) {
       toast.error('Validation error', err.response?.data?.detail || err.message);
@@ -89,6 +91,14 @@ export function ProfilePage() {
     try {
       const res = await profileApi.uploadResume(file);
       setProfile((prev) => ({ ...prev, resumePath: res.resumePath }));
+      setSavedSnapshot((prev) => {
+        if (!prev) return prev;
+        try {
+          return serializeSnapshot({ ...JSON.parse(prev), resumePath: res.resumePath });
+        } catch {
+          return prev;
+        }
+      });
       setParsedResume({
         fileName: res.fileName,
         pageCount: res.pageCount,
