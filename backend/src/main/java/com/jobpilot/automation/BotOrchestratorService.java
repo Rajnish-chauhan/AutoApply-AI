@@ -12,17 +12,17 @@ import com.microsoft.playwright.Playwright;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
- * Orchestrates the autonomous multi-platform job search & auto-apply bot
- * using Java 25 Virtual Threads for concurrent Indeed, Naukri, LinkedIn, and Web Scanner loops.
+ * Orchestrates the autonomous multi-platform job search & auto-apply bot.
+ * All Playwright BrowserContext/Page operations execute strictly on the owning Playwright
+ * thread to satisfy Playwright Java's single-thread affinity requirement.
  */
 @Service
 public class BotOrchestratorService {
 
+    private final ConcurrentLinkedQueue<JobApplication> approvedJobQueue = new ConcurrentLinkedQueue<>();
     private final BotStateHolder stateHolder;
     private final ConfigurationService configurationService;
     private final JobApplicationService jobApplicationService;
@@ -114,23 +114,26 @@ public class BotOrchestratorService {
             }
 
             if (stateHolder.isBotRunning()) {
-                stateHolder.setCurrentStatus("Applying (Concurrently)");
-                botLogService.broadcastStatus(Map.of("running", true, "paused", false, "status", "Applying (Concurrently)"));
+                stateHolder.setCurrentStatus("Applying (Playwright Safe Loop)");
+                botLogService.broadcastStatus(Map.of("running", true, "paused", false, "status", "Applying (Playwright Safe Loop)"));
 
-                try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
-                    List<CompletableFuture<Void>> futures = new ArrayList<>();
-                    if (platformPages.containsKey("Indeed")) {
-                        futures.add(CompletableFuture.runAsync(() -> crawlerService.runIndeedLoop(platformPages.get("Indeed"), context), executor));
-                    }
-                    if (platformPages.containsKey("Naukri")) {
-                        futures.add(CompletableFuture.runAsync(() -> crawlerService.runNaukriLoop(platformPages.get("Naukri"), context), executor));
-                    }
-                    if (platformPages.containsKey("LinkedIn")) {
-                        futures.add(CompletableFuture.runAsync(() -> crawlerService.runLinkedInLoop(platformPages.get("LinkedIn"), context), executor));
-                    }
-                    futures.add(CompletableFuture.runAsync(() -> crawlerService.runInternetScannerLoop(context), executor));
-                    CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
+                if (platformPages.containsKey("Indeed") && stateHolder.isBotRunning()) {
+                    drainApprovedJobsOnOwnerThread(context);
+                    crawlerService.runIndeedLoop(platformPages.get("Indeed"), context);
                 }
+                if (platformPages.containsKey("Naukri") && stateHolder.isBotRunning()) {
+                    drainApprovedJobsOnOwnerThread(context);
+                    crawlerService.runNaukriLoop(platformPages.get("Naukri"), context);
+                }
+                if (platformPages.containsKey("LinkedIn") && stateHolder.isBotRunning()) {
+                    drainApprovedJobsOnOwnerThread(context);
+                    crawlerService.runLinkedInLoop(platformPages.get("LinkedIn"), context);
+                }
+                if (stateHolder.isBotRunning()) {
+                    drainApprovedJobsOnOwnerThread(context);
+                    crawlerService.runInternetScannerLoop(context);
+                }
+                drainApprovedJobsOnOwnerThread(context);
             }
         } catch (Exception e) {
             botLogService.error("BOT", "Fatal error in browser loop: " + e.getMessage());
@@ -144,23 +147,28 @@ public class BotOrchestratorService {
         }
     }
 
-    public void applySingleApprovedJobAsync(JobApplication job) {
-        Thread.ofVirtual().name("jobpilot-single-apply").start(() -> {
-            BrowserContext active = stateHolder.getActiveBrowserContext();
-            if (active != null) {
-                try {
-                    Page page = active.newPage();
-                    try {
-                        processSingleApply(page, job);
-                    } finally {
-                        page.close();
-                    }
-                    return;
-                } catch (Exception e) {
-                    botLogService.warn("APPLY", "Active context apply error: " + e.getMessage());
-                }
+    private void drainApprovedJobsOnOwnerThread(BrowserContext context) {
+        JobApplication queued;
+        while (stateHolder.isBotRunning() && (queued = approvedJobQueue.poll()) != null) {
+            Page page = context.newPage();
+            try {
+                processSingleApply(page, queued);
+            } catch (Exception e) {
+                botLogService.warn("APPLY", "Queued approved job apply error: " + e.getMessage());
+            } finally {
+                page.close();
             }
+        }
+    }
 
+    public void applySingleApprovedJobAsync(JobApplication job) {
+        if (stateHolder.isBotRunning() && stateHolder.getActiveBrowserContext() != null) {
+            approvedJobQueue.offer(job);
+            botLogService.info("APPLY", "Queued approved job '" + job.getTitle() + "' for active Playwright session.");
+            return;
+        }
+
+        Thread.ofVirtual().name("jobpilot-single-apply").start(() -> {
             try (Playwright playwright = Playwright.create();
                  BrowserContext standalone = browserManager.launchPersistentContext(playwright, false)) {
                 Page page = standalone.pages().isEmpty() ? standalone.newPage() : standalone.pages().getFirst();

@@ -2,6 +2,11 @@ spring:
   application:
     name: jobpilot-ai
 
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+
   threads:
     virtual:
       enabled: true
