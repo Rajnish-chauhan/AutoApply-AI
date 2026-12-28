@@ -18,8 +18,11 @@ import org.springframework.ai.ollama.api.OllamaApi;
 import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
 
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
@@ -75,8 +78,13 @@ public class DynamicAiClientFactory {
                 ? "qwen2.5:7b"
                 : settings.getOllamaModel().trim();
 
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build());
+        requestFactory.setReadTimeout(Duration.ofSeconds(180));
+
         OllamaApi ollamaApi = OllamaApi.builder()
                 .baseUrl(ollamaBaseUrl)
+                .restClientBuilder(RestClient.builder().requestFactory(requestFactory))
                 .build();
         OllamaChatOptions options = OllamaChatOptions.builder()
                 .model(ollamaModel)
