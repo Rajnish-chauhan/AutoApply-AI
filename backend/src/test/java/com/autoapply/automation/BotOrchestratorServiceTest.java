@@ -89,26 +89,28 @@ class BotOrchestratorServiceTest {
         settings.setQueries(List.of("Java Developer", "Backend Engineer"));
         settings.setMaxJobsPerQuery(4);
 
-        // Query 1: Indeed blocked by human gate -> switches immediately to Naukri (0 listings) -> LinkedIn (3) -> Web Search (1)
-        when(crawlerService.crawlPlatformQuerySlice("Indeed", indeedPage, context, "Java Developer", 0, 4))
+        // Query 1: Indeed blocked by human gate -> switches immediately to Naukri (0 listings) -> LinkedIn (2) -> Web Search (1)
+        when(crawlerService.crawlPlatformQuerySlice("Indeed", indeedPage, context, "Java Developer", 0, 2))
                 .thenReturn(new PlatformCrawlerService.CrawlSliceResult(1, 0, true, false));
-        when(crawlerService.crawlPlatformQuerySlice("Naukri", naukriPage, context, "Java Developer", 0, 4))
+        when(crawlerService.crawlPlatformQuerySlice("Naukri", naukriPage, context, "Java Developer", 0, 2))
                 .thenReturn(new PlatformCrawlerService.CrawlSliceResult(0, 0, false, false));
-        when(crawlerService.crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 0, 4))
-                .thenReturn(new PlatformCrawlerService.CrawlSliceResult(5, 3, false, false));
-        when(crawlerService.crawlPlatformQuerySlice("Web Search", null, context, "Java Developer", 0, 4))
+        when(crawlerService.crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 0, 2))
+                .thenReturn(new PlatformCrawlerService.CrawlSliceResult(5, 2, false, false));
+        when(crawlerService.crawlPlatformQuerySlice("Web Search", null, context, "Java Developer", 0, 2))
                 .thenReturn(new PlatformCrawlerService.CrawlSliceResult(2, 1, false, false));
 
         // Query 2: Indeed stays skipped because it hit a human gate; Naukri, LinkedIn, Web Search continue cleanly
-        when(crawlerService.crawlPlatformQuerySlice("Naukri", naukriPage, context, "Backend Engineer", 0, 4))
-                .thenReturn(new PlatformCrawlerService.CrawlSliceResult(4, 4, false, false));
-        when(crawlerService.crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Backend Engineer", 0, 4))
+        when(crawlerService.crawlPlatformQuerySlice("Naukri", naukriPage, context, "Backend Engineer", 0, 2))
+                .thenReturn(new PlatformCrawlerService.CrawlSliceResult(4, 2, false, false));
+        when(crawlerService.crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Backend Engineer", 0, 2))
                 .thenReturn(new PlatformCrawlerService.CrawlSliceResult(3, 2, false, false));
-        when(crawlerService.crawlPlatformQuerySlice("Web Search", null, context, "Backend Engineer", 0, 4))
+        when(crawlerService.crawlPlatformQuerySlice("Web Search", null, context, "Backend Engineer", 0, 2))
                 .thenReturn(new PlatformCrawlerService.CrawlSliceResult(0, 0, false, false));
 
         // Pass 1 (page 1) stops because remaining active queries are either exhausted or return no unseen jobs
-        when(crawlerService.crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 1, 1))
+        when(crawlerService.crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 1, 2))
+                .thenReturn(new PlatformCrawlerService.CrawlSliceResult(0, 0, false, false));
+        when(crawlerService.crawlPlatformQuerySlice("Naukri", naukriPage, context, "Backend Engineer", 1, 2))
                 .thenReturn(new PlatformCrawlerService.CrawlSliceResult(0, 0, false, false));
         when(crawlerService.crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Backend Engineer", 1, 2))
                 .thenReturn(new PlatformCrawlerService.CrawlSliceResult(0, 0, false, false));
@@ -116,13 +118,13 @@ class BotOrchestratorServiceTest {
         orchestrator.runRoundRobinCrawl(context, settings, platformPages);
 
         InOrder order = inOrder(crawlerService);
-        order.verify(crawlerService).crawlPlatformQuerySlice("Indeed", indeedPage, context, "Java Developer", 0, 4);
-        order.verify(crawlerService).crawlPlatformQuerySlice("Naukri", naukriPage, context, "Java Developer", 0, 4);
-        order.verify(crawlerService).crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 0, 4);
-        order.verify(crawlerService).crawlPlatformQuerySlice("Web Search", null, context, "Java Developer", 0, 4);
-        order.verify(crawlerService).crawlPlatformQuerySlice("Naukri", naukriPage, context, "Backend Engineer", 0, 4);
-        order.verify(crawlerService).crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Backend Engineer", 0, 4);
-        order.verify(crawlerService).crawlPlatformQuerySlice("Web Search", null, context, "Backend Engineer", 0, 4);
+        order.verify(crawlerService).crawlPlatformQuerySlice("Indeed", indeedPage, context, "Java Developer", 0, 2);
+        order.verify(crawlerService).crawlPlatformQuerySlice("Naukri", naukriPage, context, "Java Developer", 0, 2);
+        order.verify(crawlerService).crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 0, 2);
+        order.verify(crawlerService).crawlPlatformQuerySlice("Web Search", null, context, "Java Developer", 0, 2);
+        order.verify(crawlerService).crawlPlatformQuerySlice("Naukri", naukriPage, context, "Backend Engineer", 0, 2);
+        order.verify(crawlerService).crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Backend Engineer", 0, 2);
+        order.verify(crawlerService).crawlPlatformQuerySlice("Web Search", null, context, "Backend Engineer", 0, 2);
 
         // Verify Indeed was NOT retried on Query 2 after hitting a human gate
         verify(crawlerService, never()).crawlPlatformQuerySlice(eq("Indeed"), any(), any(), eq("Backend Engineer"), anyInt(), anyInt());
@@ -140,22 +142,22 @@ class BotOrchestratorServiceTest {
         settings.setMaxJobsPerQuery(10);
 
         // Pass 0 (Page 1): 8 listings found, all 8 previously seen -> unseenProcessed = 0
-        when(crawlerService.crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 0, 4))
+        when(crawlerService.crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 0, 2))
                 .thenReturn(new PlatformCrawlerService.CrawlSliceResult(8, 0, false, false));
-        when(crawlerService.crawlPlatformQuerySlice("Web Search", null, context, "Java Developer", 0, 4))
+        when(crawlerService.crawlPlatformQuerySlice("Web Search", null, context, "Java Developer", 0, 2))
                 .thenReturn(new PlatformCrawlerService.CrawlSliceResult(0, 0, false, false));
         // Pass 1 (Page 2): fresh unseen Easy Apply listings appear!
-        when(crawlerService.crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 1, 4))
+        when(crawlerService.crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 1, 2))
                 .thenReturn(new PlatformCrawlerService.CrawlSliceResult(5, 2, false, false));
         // Pass 2 (Page 3): 0 listings -> finishes cleanly
-        when(crawlerService.crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 2, 4))
+        when(crawlerService.crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 2, 2))
                 .thenReturn(new PlatformCrawlerService.CrawlSliceResult(0, 0, false, false));
 
         orchestrator.runRoundRobinCrawl(context, settings, platformPages);
 
-        verify(crawlerService).crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 0, 4);
-        verify(crawlerService).crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 1, 4);
-        verify(crawlerService).crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 2, 4);
+        verify(crawlerService).crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 0, 2);
+        verify(crawlerService).crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 1, 2);
+        verify(crawlerService).crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 2, 2);
     }
 
     @Test

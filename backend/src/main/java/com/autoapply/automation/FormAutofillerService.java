@@ -205,11 +205,16 @@ public class FormAutofillerService {
                             continue;
                         }
                         String currentSelVal = "";
+                        String currentSelText = "";
                         try {
                             currentSelVal = sel.inputValue();
+                            Object optTxt = sel.evaluate("el => (el.options && el.selectedIndex >= 0) ? (el.options[el.selectedIndex].text || '') : ''");
+                            currentSelText = optTxt != null ? optTxt.toString() : "";
                         } catch (Exception ignored) {
                         }
-                        if (currentSelVal != null && !currentSelVal.isBlank() && !isPlaceholderOption(currentSelVal)) {
+                        if (currentSelVal != null && !currentSelVal.isBlank()
+                                && !isPlaceholderOption(currentSelVal)
+                                && !isPlaceholderOption(currentSelText)) {
                             continue;
                         }
 
@@ -450,6 +455,22 @@ public class FormAutofillerService {
                     }
                 }
             }
+            Locator forms = page.locator("main form:visible, form:visible");
+            if (forms != null && forms.count() > 0) {
+                for (Locator f : forms.all()) {
+                    try {
+                        if (f.locator(SUBMIT_BUTTON_SELECTOR + ", " + NEXT_BUTTON_SELECTOR).count() > 0
+                                || f.locator("input:visible, select:visible, textarea:visible").count() > 0) {
+                            return f;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            Locator main = page.locator("main:visible");
+            if (main != null && main.count() > 0) {
+                return main.first();
+            }
         } catch (Exception ignored) {
         }
         return null;
@@ -510,6 +531,8 @@ public class FormAutofillerService {
                 || lowerLabel.equals("where")
                 || lowerLabel.equals("search")
                 || lowerLabel.startsWith("search jobs")
+                || lowerLabel.startsWith("filter by")
+                || lowerLabel.equals("tap to toggle setting")
                 || lowerLabel.contains("job title, keywords")
                 || lowerLabel.contains("city, state, zip")
                 || lowerLabel.contains("enter skills")

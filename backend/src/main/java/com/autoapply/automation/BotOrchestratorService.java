@@ -22,7 +22,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 @Service
 public class BotOrchestratorService {
 
-    private static final int SLICE_BATCH_SIZE = 4;
+    private static final int SLICE_BATCH_SIZE = 2;
     private static final int MAX_PLATFORM_PAGES = 3;
 
     private final ConcurrentLinkedQueue<JobApplication> approvedJobQueue = new ConcurrentLinkedQueue<>();

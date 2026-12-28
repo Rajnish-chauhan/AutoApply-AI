@@ -289,8 +289,9 @@ public class PlatformCrawlerService {
                 if ("LinkedIn".equalsIgnoreCase(platform)) {
                     try {
                         descPage.waitForSelector(
-                                "div.jobs-easy-apply-modal, div[data-test-modal-id='easy-apply-modal'], div[role='dialog']",
-                                new Page.WaitForSelectorOptions().setTimeout(4000));
+                                "div.jobs-easy-apply-modal, div[data-test-modal-id='easy-apply-modal'], div[role='dialog'], main form, main input:visible, main select:visible, " +
+                                        "button[aria-label='Continue to next step']:visible, button:visible:has-text('Next'), button:visible:has-text('Submit application')",
+                                new Page.WaitForSelectorOptions().setTimeout(4500));
                     } catch (Exception ignored) {
                     }
                 }
@@ -597,7 +598,7 @@ public class PlatformCrawlerService {
 
             String qEncoded = locationService.encodeQueryForUrl(query, "linkedin");
             String searchLoc = !loc.isBlank() ? locationService.getLocationSearchTerm(loc) : "India";
-            String urlEasyApply = buildLinkedInSearchUrl(qEncoded, searchLoc, settings, pageNum, true, true);
+            String urlEasyApply = buildLinkedInSearchUrl(qEncoded, searchLoc, settings, pageNum, false, true);
             String urlBroad = buildLinkedInSearchUrl(qEncoded, searchLoc, settings, pageNum, false, false);
 
             botLogService.info("LINKEDIN", "Searching Easy Apply jobs for '" + query + "' (Page " + (pageNum + 1) + ")...");
@@ -702,20 +703,48 @@ public class PlatformCrawlerService {
 
                 try {
                     card.scrollIntoViewIfNeeded();
-                    card.click();
-                    PlaywrightBrowserManager.sleepSeconds(1);
-                    Locator titleEl = card.locator("a.job-card-list__title, .artdeco-entity-lockup__title a, a.job-card-container__link, a[href*='/jobs/view/'], a[data-control-id]");
-                    if (titleEl.count() == 0) continue;
+                    String componentKey = card.getAttribute("componentkey");
+                    String title = "";
+                    String company = "Unknown Company";
+                    String canonicalHref = "";
 
-                    String title = titleEl.first().innerText().trim().split("\\R")[0];
-                    String href = titleEl.first().getAttribute("href");
-                    if (href == null || href.isBlank()) continue;
-                    if (href.startsWith("/")) href = "https://www.linkedin.com" + href;
-                    String canonicalHref = JobApplicationService.canonicalizeUrl(href);
+                    if (componentKey != null && componentKey.startsWith("job-card-component-ref-")) {
+                        String jobId = componentKey.replace("job-card-component-ref-", "").replaceAll("[^0-9]", "");
+                        if (!jobId.isBlank()) {
+                            canonicalHref = "https://www.linkedin.com/jobs/view/" + jobId;
+                            String rawText = card.innerText();
+                            String[] lines = rawText != null ? rawText.split("\\R") : new String[0];
+                            for (String rawLine : lines) {
+                                String line = rawLine.replaceFirst("^Selected,\\s*", "").replaceAll("\\s*\\(Verified job\\)$", "").trim();
+                                if (line.isBlank()) continue;
+                                if (title.isBlank()) {
+                                    title = line;
+                                } else if (!line.equalsIgnoreCase(title) && company.equals("Unknown Company")
+                                        && !line.contains("ago") && !line.equalsIgnoreCase("Easy Apply")) {
+                                    company = line;
+                                    break;
+                                }
+                            }
+                        }
+                    }
 
-                    Locator compEl = card.locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle, .job-card-container__company-name, span[dir='ltr']");
-                    String company = compEl.count() > 0 ? compEl.first().innerText().trim().split("\\R")[0] : "Unknown Company";
+                    if (canonicalHref.isBlank()) {
+                        card.click();
+                        browserManager.sleepPauseAware(1);
+                        Locator titleEl = card.locator("a.job-card-list__title, .artdeco-entity-lockup__title a, a.job-card-container__link, a[href*='/jobs/view/'], a[data-control-id]");
+                        if (titleEl.count() == 0) continue;
 
+                        title = titleEl.first().innerText().trim().split("\\R")[0];
+                        String href = titleEl.first().getAttribute("href");
+                        if (href == null || href.isBlank()) continue;
+                        if (href.startsWith("/")) href = "https://www.linkedin.com" + href;
+                        canonicalHref = JobApplicationService.canonicalizeUrl(href);
+
+                        Locator compEl = card.locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle, .job-card-container__company-name, span[dir='ltr']");
+                        company = compEl.count() > 0 ? compEl.first().innerText().trim().split("\\R")[0] : "Unknown Company";
+                    }
+
+                    if (title.isBlank()) title = "Software Role";
                     if (jobApplicationService.isAlreadySeen(canonicalHref, title, company)) {
                         botLogService.info("LINKEDIN", "Skipped duplicate listing: " + title + " at " + company);
                         continue;
@@ -768,8 +797,8 @@ public class PlatformCrawlerService {
             browserManager.gotoWithRetry(page, url, 2);
             try {
                 page.waitForSelector(
-                        "li[data-occludable-job-id], div[data-view-name='job-card'], div.job-card-container, a[href*='/jobs/view/']",
-                        new Page.WaitForSelectorOptions().setTimeout(6000));
+                        "div[componentkey^='job-card-component-ref-'], li[data-occludable-job-id], div[data-view-name='job-card'], div.job-card-container, a[href*='/jobs/view/']",
+                        new Page.WaitForSelectorOptions().setTimeout(7000));
             } catch (Exception ignored) {
             }
             for (int s = 1; s <= 3; s++) {
@@ -778,7 +807,7 @@ public class PlatformCrawlerService {
                         + "if (list) list.scrollTo(0, " + (s * 700) + ");"
                         + "else window.scrollBy(0, 700);"
                         + "})()");
-                PlaywrightBrowserManager.sleepSeconds(1);
+                browserManager.sleepPauseAware(1);
             }
             return true;
         } catch (Exception e) {
@@ -788,7 +817,8 @@ public class PlatformCrawlerService {
 
     private List<Locator> locateLinkedInCards(Page page) {
         return page.locator(
-                "div[data-view-name='job-card'], li[data-occludable-job-id], li.jobs-search-results__list-item, " +
+                "div[componentkey^='job-card-component-ref-'], div[role='button'][componentkey*='job-card'], " +
+                        "div[data-view-name='job-card'], li[data-occludable-job-id], li.jobs-search-results__list-item, " +
                         "div.job-card-container, li.scaffold-layout__list-item, div[data-job-id], div[data-entity-urn*='jobPosting']").all();
     }
 
