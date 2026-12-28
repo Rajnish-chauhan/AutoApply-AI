@@ -131,14 +131,29 @@ public class BotOrchestratorService {
             SearchSettings settings = configurationService.getOrCreateSettings();
             Map<String, Page> platformPages = preparePlatformPages(context, settings.getTargetPlatforms());
 
+            // Consolidate to 1 shared search tab across portals so at most 1-2 tabs ever stay open.
+            if (platformPages.size() > 1) {
+                Page sharedSearchTab = platformPages.values().iterator().next();
+                for (String key : new ArrayList<>(platformPages.keySet())) {
+                    platformPages.put(key, sharedSearchTab);
+                }
+                browserManager.enforceMaxTabs(context, 1, sharedSearchTab);
+            }
+
             if (stateHolder.isBotRunning()) {
-                runRoundRobinCrawl(context, settings, platformPages);
-                drainApprovedJobsOnOwnerThread(context);
+                try {
+                    runRoundRobinCrawl(context, settings, platformPages);
+                    drainApprovedJobsOnOwnerThread(context);
+                } finally {
+                    browserManager.closeAllTabsCleanly(context);
+                }
                 if (stateHolder.isBotRunning() && !stateHolder.isBotStopping()) {
                     botLogService.broadcastApplicationEvent(
                             "COMPLETED", "AutoApply AI", "Automation cycle completed",
                             "", 0, "Finished scanning configured queries across enabled platforms.", "");
                 }
+            } else {
+                browserManager.closeAllTabsCleanly(context);
             }
         } catch (Exception e) {
             if (stateHolder.isBotRunning() && !stateHolder.isBotStopping()) {
@@ -363,7 +378,12 @@ public class BotOrchestratorService {
             try (Playwright playwright = Playwright.create();
                  BrowserContext standalone = browserManager.launchPersistentContext(playwright, false)) {
                 Page page = standalone.pages().isEmpty() ? standalone.newPage() : standalone.pages().getFirst();
-                processSingleApply(page, job);
+                browserManager.enforceMaxTabs(standalone, 1, page);
+                try {
+                    processSingleApply(page, job);
+                } finally {
+                    browserManager.closeAllTabsCleanly(standalone);
+                }
             } catch (Exception e) {
                 botLogService.error("APPLY", "Error in persistent single job apply: " + e.getMessage());
             }

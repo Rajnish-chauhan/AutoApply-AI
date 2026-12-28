@@ -95,4 +95,25 @@ class JobApplicationServiceTest {
                 "Java Backend Engineer",
                 "Infosys"));
     }
+
+    @Test
+    void exportsReadableSingleLineFormattedCsvForApplications() {
+        JobApplication app = new JobApplication();
+        app.setUrl("https://www.linkedin.com/jobs/view/4484917376");
+        app.setTitle("Full Stack Developer");
+        app.setCompany("Papigen");
+        app.setPlatform("LinkedIn");
+        app.setStatus("Approval Needed");
+        app.setMatchScore(75);
+        app.setDetail("Skipped automatic waiting for 'Full Stack Developer'.\n\nReason: Account sign-in required.\n\nYou can review and submit manually from Approvals when ready.");
+        when(jobApplicationRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(app));
+
+        String csv = service.exportHistoryAsCsv();
+        String[] lines = csv.trim().split("\\r?\\n");
+        assertEquals(2, lines.length, "Header + 1 single-line data row");
+        assertTrue(lines[0].contains("Company,Role,Platform,Status,Match Score,Details,Date,Job URL"));
+        assertTrue(lines[1].contains("Papigen"));
+        assertTrue(lines[1].contains("75%"));
+        assertFalse(lines[1].contains("Approvals when ready"), "Boilerplate notice should be stripped");
+    }
 }

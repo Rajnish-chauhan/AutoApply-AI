@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -266,6 +267,111 @@ public class PlaywrightBrowserManager {
                     || (!url.contains("/feed") && !url.contains("/jobs"));
         }
         return false;
+    }
+
+    public static boolean isAccountCreationOrLoginRequired(Page page) {
+        if (page == null || page.isClosed()) {
+            return false;
+        }
+        String url = safeUrl(page);
+        if (url.contains("/login")
+                || url.contains("/signin")
+                || url.contains("/sign-in")
+                || url.contains("/signup")
+                || url.contains("/sign-up")
+                || url.contains("/register")
+                || url.contains("/create-account")
+                || url.contains("/account/login")) {
+            return true;
+        }
+        if (hasAnyLocator(page, "input[type='password']:visible")) {
+            return true;
+        }
+        try {
+            // If direct anonymous application inputs or Apply-now submit controls exist without password fields,
+            // it does not force account creation.
+            boolean hasDirectFormFields = hasAnyLocator(page,
+                    "main form input[type='email']:visible, form input[type='file'], " +
+                            "button:visible:has-text('Submit application'), button:visible:has-text('Submit Application')");
+            if (hasDirectFormFields) {
+                return false;
+            }
+            Locator scope = page.locator("main:visible, [role='dialog']:visible, dialog:visible");
+            String body = scope.count() > 0 ? scope.first().innerText() : page.innerText("body");
+            if (body != null) {
+                String sample = body.substring(0, Math.min(body.length(), 3000)).toLowerCase();
+                return sample.contains("create an account")
+                        || sample.contains("create your account")
+                        || sample.contains("sign in to apply")
+                        || sample.contains("log in to apply")
+                        || sample.contains("register to apply")
+                        || sample.contains("sign up to apply")
+                        || sample.contains("already have an account")
+                        || sample.contains("new user? register");
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    public void enforceMaxTabs(BrowserContext context, int maxTabs, Page... preferredKeep) {
+        if (context == null) {
+            return;
+        }
+        try {
+            java.util.Set<Page> keepSet = new java.util.HashSet<>();
+            if (preferredKeep != null) {
+                for (Page p : preferredKeep) {
+                    if (p != null && !p.isClosed()) {
+                        keepSet.add(p);
+                    }
+                }
+            }
+            List<Page> openPages = new ArrayList<>(context.pages());
+            if (openPages.size() <= Math.max(1, maxTabs)) {
+                return;
+            }
+            // First close pages not explicitly in preferredKeep from newest/stray backwards
+            for (int i = openPages.size() - 1; i >= 0 && countOpenPages(context) > Math.max(1, maxTabs); i--) {
+                Page candidate = openPages.get(i);
+                if (candidate != null && !candidate.isClosed() && !keepSet.contains(candidate)) {
+                    try {
+                        candidate.close();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    public void closeAllTabsCleanly(BrowserContext context) {
+        if (context == null) {
+            return;
+        }
+        try {
+            List<Page> pages = new ArrayList<>(context.pages());
+            for (int i = pages.size() - 1; i >= 0; i--) {
+                Page p = pages.get(i);
+                if (p != null && !p.isClosed()) {
+                    try {
+                        p.close();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private int countOpenPages(BrowserContext context) {
+        int count = 0;
+        for (Page p : context.pages()) {
+            if (p != null && !p.isClosed()) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private static boolean hasAnyLocator(Page page, String selector) {

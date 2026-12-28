@@ -154,14 +154,7 @@ public class PlatformCrawlerService {
             } else if ("LinkedIn".equalsIgnoreCase(platform)) {
                 return handleLinkedInApply(title, company, href, eval, descPage, context, screenshotPath, fallbackEmail);
             } else {
-                String detail = "Career Link: " + href;
-                jobApplicationService.saveOrUpdate(
-                        href, title, company, platform,
-                        "Suggested", detail,
-                        eval.score(), eval.reason(), null, screenshotPath
-                );
-                botLogService.broadcastApplicationEvent("SUGGESTED", platform, title, company, eval.score(), detail, href);
-                return false;
+                return handleWebSearchApply(title, company, href, eval, descPage, context, screenshotPath, fallbackEmail);
             }
         } else {
             botLogService.info("EVAL", platform + " skipped (" + eval.score() + "%): " + eval.reason());
@@ -191,10 +184,9 @@ public class PlatformCrawlerService {
             return executePortalApplyFlow("Indeed", "indeed.com", applyBtn.first(), title, company, href, eval, descPage, context, screenshotPath, fallbackEmail);
         } else if (externalApply.count() > 0) {
             String careerUrl = externalApply.first().getAttribute("href");
-            String detail = "Career Page: " + (careerUrl != null ? careerUrl : href);
-            jobApplicationService.saveOrUpdate(href, title, company, "Indeed", "Suggested", detail, eval.score(), eval.reason(), null, screenshotPath);
-            botLogService.broadcastApplicationEvent("SUGGESTED", "Indeed", title, company, eval.score(), detail, href);
-            return false;
+            String targetUrl = (careerUrl != null && !careerUrl.isBlank()) ? careerUrl : href;
+            botLogService.info("INDEED", "MATCH FOUND (" + eval.score() + "%): Opening external career page for " + title + " at " + company + "...");
+            return navigateAndAttemptExternalApply("Indeed", title, company, href, targetUrl, eval, descPage, context, screenshotPath, fallbackEmail);
         } else {
             saveManualFallback("Indeed", title, company, href, eval, screenshotPath, fallbackEmail);
             return false;
@@ -233,24 +225,8 @@ public class PlatformCrawlerService {
             botLogService.info("LINKEDIN", "MATCH FOUND (" + eval.score() + "%): " + title + " at " + company + ". Clicking Easy Apply...");
             return executePortalApplyFlow("LinkedIn", "linkedin.com", easyApplyBtn.first(), title, company, href, eval, descPage, context, screenshotPath, fallbackEmail);
         } else if (applyBtn.count() > 0) {
-            try {
-                applyBtn.first().scrollIntoViewIfNeeded();
-                Page newTab = context.waitForPage(
-                        new BrowserContext.WaitForPageOptions().setTimeout(4000),
-                        () -> applyBtn.first().click()
-                );
-                PlaywrightBrowserManager.sleepSeconds(2);
-                String redirectUrl = newTab.url();
-                newTab.close();
-                String detail = "Career Page: " + redirectUrl;
-                jobApplicationService.saveOrUpdate(href, title, company, "LinkedIn", "Suggested", detail, eval.score(), eval.reason(), null, screenshotPath);
-                botLogService.broadcastApplicationEvent("SUGGESTED", "LinkedIn", title, company, eval.score(), detail, href);
-            } catch (Exception ignored) {
-                String detail = "Career Link: " + href;
-                jobApplicationService.saveOrUpdate(href, title, company, "LinkedIn", "Suggested", detail, eval.score(), eval.reason(), null, screenshotPath);
-                botLogService.broadcastApplicationEvent("SUGGESTED", "LinkedIn", title, company, eval.score(), detail, href);
-            }
-            return false;
+            botLogService.info("LINKEDIN", "MATCH FOUND (" + eval.score() + "%): Opening external Apply link for " + title + " at " + company + "...");
+            return executePortalApplyFlow("LinkedIn", "linkedin.com", applyBtn.first(), title, company, href, eval, descPage, context, screenshotPath, fallbackEmail);
         }
         saveManualFallback("LinkedIn", title, company, href, eval, screenshotPath, fallbackEmail);
         return false;
@@ -300,16 +276,14 @@ public class PlatformCrawlerService {
 
             String activeUrl = targetPage.url() != null ? targetPage.url() : href;
             if (!activeUrl.toLowerCase().contains(portalHostToken)) {
-                botLogService.info(platform.toUpperCase(), "External career redirect detected — saving under Outreach and moving on: " + activeUrl);
-                String detail = "Career Page: " + activeUrl;
-                jobApplicationService.saveOrUpdate(href, title, company, platform, "Suggested", detail, eval.score(), eval.reason(), null, screenshotPath);
-                botLogService.broadcastApplicationEvent("SUGGESTED", platform, title, company, eval.score(), detail, href);
-                return false;
+                botLogService.info(platform.toUpperCase(), "External career site opened (" + activeUrl + ") — checking direct application availability...");
+                return attemptExternalCareerApply(platform, title, company, href, eval, targetPage, context, screenshotPath, fallbackEmail);
             }
 
             if (PlaywrightBrowserManager.isHumanGatePresent(targetPage)
-                    || PlaywrightBrowserManager.isPlatformSignedOut(targetPage, platform)) {
-                String gateReason = platform + " requested manual sign-in or verification to apply — skipped without waiting.";
+                    || PlaywrightBrowserManager.isPlatformSignedOut(targetPage, platform)
+                    || PlaywrightBrowserManager.isAccountCreationOrLoginRequired(targetPage)) {
+                String gateReason = platform + " requested account sign-in or human verification to apply — skipped without waiting.";
                 botLogService.warn(platform.toUpperCase(), gateReason + " (" + title + ")");
                 jobApplicationService.saveOrUpdate(href, title, company, platform, "Approval Needed", gateReason, eval.score(), eval.reason(), "manual_intervention", screenshotPath);
                 botLogService.broadcastApplicationEvent("MANUAL_REQUIRED", platform, title, company, eval.score(), gateReason, href);
@@ -330,6 +304,167 @@ public class PlatformCrawlerService {
                 } catch (Exception ignored) {
                 }
             }
+            browserManager.enforceMaxTabs(context, 2, descPage);
+        }
+    }
+
+    private boolean handleWebSearchApply(
+            String title,
+            String company,
+            String href,
+            AiJobEvaluatorService.JobEvaluationResult eval,
+            Page descPage,
+            BrowserContext context,
+            String screenshotPath,
+            String fallbackEmail) {
+        if (href == null || href.isBlank()) {
+            saveManualFallback("Web Search", title, company, href, eval, screenshotPath, fallbackEmail);
+            return false;
+        }
+        botLogService.info("WEBSCAN", "MATCH FOUND (" + eval.score() + "%): Checking career page for " + title + " at " + company + "...");
+        return navigateAndAttemptExternalApply("Web Search", title, company, href, href, eval, descPage, context, screenshotPath, fallbackEmail);
+    }
+
+    private boolean navigateAndAttemptExternalApply(
+            String platform,
+            String title,
+            String company,
+            String jobUrl,
+            String careerUrl,
+            AiJobEvaluatorService.JobEvaluationResult eval,
+            Page workerPage,
+            BrowserContext context,
+            String screenshotPath,
+            String fallbackEmail) {
+        try {
+            if (careerUrl != null && !careerUrl.isBlank()
+                    && (workerPage.url() == null || !workerPage.url().equals(careerUrl))) {
+                browserManager.gotoWithRetry(workerPage, careerUrl, 1);
+                browserManager.sleepPauseAware(3);
+            }
+            if (workerPage.url() != null && workerPage.url().toLowerCase().contains("linkedin.com/jobs/")
+                    && !PlaywrightBrowserManager.isPlatformSignedOut(workerPage, "LinkedIn")) {
+                Locator easyApply = workerPage.locator(
+                        "button[aria-label*='Easy Apply']:visible, button.jobs-apply-button:visible:has-text('Easy Apply'), button:visible:has-text('Easy Apply')");
+                if (easyApply.count() > 0) {
+                    return executePortalApplyFlow(platform, "linkedin.com", easyApply.first(),
+                            title, company, jobUrl, eval, workerPage, context, screenshotPath, fallbackEmail);
+                }
+            }
+            return attemptExternalCareerApply(platform, title, company, jobUrl, eval, workerPage, context, screenshotPath, fallbackEmail);
+        } catch (Exception e) {
+            String detail = "Career Page: " + (careerUrl != null ? careerUrl : jobUrl);
+            jobApplicationService.saveOrUpdate(jobUrl, title, company, platform, "Suggested", detail, eval.score(), eval.reason(), null, screenshotPath);
+            botLogService.broadcastApplicationEvent("SUGGESTED", platform, title, company, eval.score(), detail, jobUrl);
+            return false;
+        }
+    }
+
+    private boolean attemptExternalCareerApply(
+            String platform,
+            String title,
+            String company,
+            String jobUrl,
+            AiJobEvaluatorService.JobEvaluationResult eval,
+            Page activePage,
+            BrowserContext context,
+            String screenshotPath,
+            String fallbackEmail) {
+
+        Page formPage = activePage;
+        Page spawnedPopup = null;
+        try {
+            if (PlaywrightBrowserManager.isHumanGatePresent(formPage)) {
+                String gateMsg = "Human verification/CAPTCHA encountered on career page — queued for manual review.";
+                jobApplicationService.saveOrUpdate(jobUrl, title, company, platform, "Approval Needed", gateMsg,
+                        eval.score(), eval.reason(), "manual_intervention", screenshotPath);
+                botLogService.broadcastApplicationEvent("MANUAL_REQUIRED", platform, title, company, eval.score(), gateMsg, jobUrl);
+                return false;
+            }
+            if (PlaywrightBrowserManager.isAccountCreationOrLoginRequired(formPage)) {
+                String authMsg = "Account sign-up or login required on career portal — queued for human intervention.";
+                botLogService.warn(platform.toUpperCase(), authMsg + " (" + title + " at " + company + ")");
+                jobApplicationService.saveOrUpdate(jobUrl, title, company, platform, "Approval Needed", authMsg,
+                        eval.score(), eval.reason(), "manual_intervention", screenshotPath);
+                botLogService.broadcastApplicationEvent("MANUAL_REQUIRED", platform, title, company, eval.score(), authMsg, jobUrl);
+                return false;
+            }
+
+            boolean hasFormControls = formPage.locator(
+                    "form input:visible, main input:visible, form select:visible, main select:visible, " +
+                            "textarea:visible, input[type='file']").count() > 0;
+
+            if (!hasFormControls) {
+                Locator revealApply = formPage.locator(
+                        "a:visible:has-text('Apply for this job'), button:visible:has-text('Apply for this job'), " +
+                                "a:visible:has-text('Apply Now'), button:visible:has-text('Apply Now'), " +
+                                "a:visible:has-text('Apply Here'), button:visible:has-text('Apply Here'), " +
+                                "a:visible:has-text('Apply'), button:visible:has-text('Apply')");
+                for (Locator candidate : revealApply.all()) {
+                    try {
+                        String btnText = candidate.innerText().trim().toLowerCase();
+                        if (btnText.contains("sign in") || btnText.contains("log in") || btnText.contains("register")
+                                || btnText.contains("account") || btnText.contains("applied") || btnText.contains("alert")) {
+                            continue;
+                        }
+                        candidate.scrollIntoViewIfNeeded();
+                        try {
+                            spawnedPopup = context.waitForPage(
+                                    new BrowserContext.WaitForPageOptions().setTimeout(3500),
+                                    candidate::click
+                            );
+                            formPage = spawnedPopup;
+                        } catch (Exception sameTab) {
+                            // Handled navigation in same tab
+                        }
+                        browserManager.sleepPauseAware(3);
+                        break;
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+
+            if (PlaywrightBrowserManager.isHumanGatePresent(formPage)
+                    || PlaywrightBrowserManager.isAccountCreationOrLoginRequired(formPage)) {
+                String authMsg = "Career page requires account registration, login, or verification — queued for human intervention.";
+                botLogService.warn(platform.toUpperCase(), authMsg + " (" + title + " at " + company + ")");
+                jobApplicationService.saveOrUpdate(jobUrl, title, company, platform, "Approval Needed", authMsg,
+                        eval.score(), eval.reason(), "manual_intervention", screenshotPath);
+                botLogService.broadcastApplicationEvent("MANUAL_REQUIRED", platform, title, company, eval.score(), authMsg, jobUrl);
+                return false;
+            }
+
+            boolean hasApplyUi = formPage.locator(
+                    "input:visible:not([type='search']), select:visible, textarea:visible, input[type='file'], " +
+                            "button:visible:has-text('Submit application'), button:visible:has-text('Submit')").count() > 0;
+            if (!hasApplyUi) {
+                String careerUrl = formPage.url() != null ? formPage.url() : jobUrl;
+                String detail = !fallbackEmail.isBlank()
+                        ? "Email resume to: " + fallbackEmail
+                        : "Career Page: " + careerUrl;
+                jobApplicationService.saveOrUpdate(jobUrl, title, company, platform, "Suggested", detail,
+                        eval.score(), eval.reason(), null, screenshotPath);
+                botLogService.broadcastApplicationEvent("SUGGESTED", platform, title, company, eval.score(), detail, jobUrl);
+                return false;
+            }
+
+            FormAutofillerService.AutofillOutcome outcome =
+                    formAutofillerService.autoFillFormWithOutcome(formPage, title, company, jobUrl, platform);
+            return persistAutofillOutcome(platform, title, company, jobUrl, eval, outcome, screenshotPath);
+        } catch (Exception e) {
+            String detail = "Career Link: " + jobUrl;
+            jobApplicationService.saveOrUpdate(jobUrl, title, company, platform, "Suggested", detail,
+                    eval.score(), eval.reason(), null, screenshotPath);
+            botLogService.broadcastApplicationEvent("SUGGESTED", platform, title, company, eval.score(), detail, jobUrl);
+            return false;
+        } finally {
+            if (spawnedPopup != null && !spawnedPopup.isClosed()) {
+                try {
+                    spawnedPopup.close();
+                } catch (Exception ignored) {
+                }
+            }
+            browserManager.enforceMaxTabs(context, 2, activePage);
         }
     }
 
@@ -694,6 +829,7 @@ public class PlatformCrawlerService {
                 continue;
             }
 
+            java.util.Set<String> seenCardUrls = new java.util.HashSet<>();
             for (Locator card : cards) {
                 checkPause();
                 if (!stateHolder.isBotRunning() || unseenProcessed >= cap) break;
@@ -712,7 +848,13 @@ public class PlatformCrawlerService {
                         String jobId = componentKey.replace("job-card-component-ref-", "").replaceAll("[^0-9]", "");
                         if (!jobId.isBlank()) {
                             canonicalHref = "https://www.linkedin.com/jobs/view/" + jobId;
+                            if (!seenCardUrls.add(canonicalHref)) {
+                                continue;
+                            }
                             String rawText = card.innerText();
+                            if (rawText != null && rawText.toLowerCase().contains("\napplied")) {
+                                continue;
+                            }
                             String[] lines = rawText != null ? rawText.split("\\R") : new String[0];
                             for (String rawLine : lines) {
                                 String line = rawLine.replaceFirst("^Selected,\\s*", "").replaceAll("\\s*\\(Verified job\\)$", "").trim();
@@ -739,6 +881,9 @@ public class PlatformCrawlerService {
                         if (href == null || href.isBlank()) continue;
                         if (href.startsWith("/")) href = "https://www.linkedin.com" + href;
                         canonicalHref = JobApplicationService.canonicalizeUrl(href);
+                        if (!seenCardUrls.add(canonicalHref)) {
+                            continue;
+                        }
 
                         Locator compEl = card.locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle, .job-card-container__company-name, span[dir='ltr']");
                         company = compEl.count() > 0 ? compEl.first().innerText().trim().split("\\R")[0] : "Unknown Company";
@@ -850,13 +995,21 @@ public class PlatformCrawlerService {
             }
             processed++;
 
+            Page searchPrimary = context.pages().isEmpty() ? null : context.pages().getFirst();
             Page webPage = context.newPage();
+            browserManager.enforceMaxTabs(context, 2, searchPrimary, webPage);
             try {
                 processJobEvaluation(item.title(), item.company(), item.url(), item.description(), "Web Search", webPage, context);
             } catch (Exception e) {
                 botLogService.warn("WEBSCAN", "Evaluation notice: " + e.getMessage());
             } finally {
-                webPage.close();
+                if (!webPage.isClosed()) {
+                    try {
+                        webPage.close();
+                    } catch (Exception ignored) {
+                    }
+                }
+                browserManager.enforceMaxTabs(context, 1, searchPrimary);
             }
             shortYield();
         }
@@ -873,7 +1026,9 @@ public class PlatformCrawlerService {
 
         boolean appliedInteractively = false;
         boolean humanGateHit = false;
+        Page searchPrimary = context.pages().isEmpty() ? null : context.pages().getFirst();
         Page descPage = context.newPage();
+        browserManager.enforceMaxTabs(context, 2, searchPrimary, descPage);
         try {
             browserManager.gotoWithRetry(descPage, href, 2);
             browserManager.sleepPauseAware(3);
@@ -923,7 +1078,13 @@ public class PlatformCrawlerService {
         } catch (Exception e) {
             botLogService.warn(platform.toUpperCase(), "Inspection error: " + e.getMessage());
         } finally {
-            descPage.close();
+            if (!descPage.isClosed()) {
+                try {
+                    descPage.close();
+                } catch (Exception ignored) {
+                }
+            }
+            browserManager.enforceMaxTabs(context, 1, searchPrimary);
         }
 
         if (!humanGateHit) {

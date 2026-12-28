@@ -2,6 +2,7 @@ package com.autoapply.automation;
 
 import com.autoapply.service.BotLogService;
 import com.autoapply.service.ConfigurationService;
+import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import org.junit.jupiter.api.BeforeEach;
@@ -9,6 +10,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -75,6 +79,42 @@ class PlaywrightBrowserManagerTest {
 
         assertTrue(PlaywrightBrowserManager.isHumanGatePresent(checkpointPage));
         assertFalse(PlaywrightBrowserManager.isHumanGatePresent(normalPage));
+    }
+
+    @Test
+    void detectsAccountCreationRequirementSeparatelyFromOpenForms() {
+        Page signupPage = mockPage("https://careers.acme.com/signup", "Create an account to apply", 0);
+        Page openFormPage = mockPage("https://boards.greenhouse.io/acme/jobs/123", "Apply for Java Developer", 0);
+
+        assertTrue(PlaywrightBrowserManager.isAccountCreationOrLoginRequired(signupPage));
+        assertFalse(PlaywrightBrowserManager.isAccountCreationOrLoginRequired(openFormPage));
+    }
+
+    @Test
+    void enforceMaxTabsClosesExcessTabsWhilePreservingPrimaryTabs() {
+        BrowserContext ctx = mock(BrowserContext.class);
+        Page tab1 = mockPage("https://linkedin.com/jobs", "Search", 0);
+        Page tab2 = mockPage("https://linkedin.com/jobs/view/1", "Job", 0);
+        Page stray1 = mockPage("https://example.com/ad", "Ad", 0);
+        Page stray2 = mockPage("https://example.com/popup", "Popup", 0);
+
+        List<Page> active = new ArrayList<>(List.of(tab1, tab2, stray1, stray2));
+        when(ctx.pages()).thenAnswer(inv -> active);
+        doAnswer(inv -> {
+            active.remove(stray1);
+            return null;
+        }).when(stray1).close();
+        doAnswer(inv -> {
+            active.remove(stray2);
+            return null;
+        }).when(stray2).close();
+
+        browserManager.enforceMaxTabs(ctx, 2, tab1, tab2);
+
+        verify(stray1).close();
+        verify(stray2).close();
+        verify(tab1, never()).close();
+        verify(tab2, never()).close();
     }
 
     private Page mockPage(String url, String bodyText, int locatorCount) {

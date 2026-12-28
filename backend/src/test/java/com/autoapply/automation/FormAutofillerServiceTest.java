@@ -6,6 +6,7 @@ import com.autoapply.domain.postgres.entity.CandidateQaVault;
 import com.autoapply.service.BotLogService;
 import com.autoapply.service.ConfigurationService;
 import com.autoapply.service.JobApplicationService;
+import com.autoapply.service.ResumeParserService;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import org.junit.jupiter.api.Test;
@@ -172,5 +173,27 @@ class FormAutofillerServiceTest {
         assertFalse(outcome.humanInterventionRequired(), () -> "Unexpected human intervention: " + outcome);
         verify(noticeInput).fill("0");
         verify(submitBtnFirst).click();
+    }
+
+    @Test
+    void handlesFresherExperienceZeroAndResumeFirstLocationCleanly() {
+        ResumeParserService resumeParser = mock(ResumeParserService.class);
+        when(resumeParser.extractCandidateCityFromResume()).thenReturn("Noida");
+
+        FormAutofillerService serviceWithResume = new FormAutofillerService(
+                configurationService, aiFormAnswerService, jobApplicationService, botLogService, resumeParser);
+
+        CandidateProfile fresher = new CandidateProfile();
+        fresher.getQaVault().setExperienceYears("0");
+
+        assertEquals(Optional.of("0"), serviceWithResume.matchVault("Years of experience", fresher));
+        assertEquals(Optional.of("Yes"), serviceWithResume.matchVault("Are you a fresher?", fresher));
+        assertEquals(Optional.of("Noida"), serviceWithResume.matchVault("Current City*", fresher));
+        assertEquals(Optional.of("Noida"), serviceWithResume.matchVault("Preferred Work Location*", fresher));
+
+        assertTrue(FormAutofillerService.matchesOption("Fresher (0-1 years)", "0"));
+        assertTrue(FormAutofillerService.matchesOption("0", "0"));
+        assertFalse(FormAutofillerService.matchesOption("10+ years", "0"));
+        assertFalse(FormAutofillerService.matchesOption("20+ years", "0"));
     }
 }

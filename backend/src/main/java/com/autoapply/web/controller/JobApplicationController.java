@@ -192,8 +192,8 @@ public class JobApplicationController {
 
     @GetMapping("/export/csv")
     public ResponseEntity<byte[]> exportCsv() {
-        String csv = jobApplicationService.exportHistoryAsCsv();
-        String fileName = "applied_jobs_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")) + ".csv";
+        String csv = "\uFEFF" + jobApplicationService.exportHistoryAsCsv();
+        String fileName = "autoapply_applications_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")) + ".csv";
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"")
                 .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))

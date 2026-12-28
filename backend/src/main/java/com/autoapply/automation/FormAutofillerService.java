@@ -6,9 +6,11 @@ import com.autoapply.domain.postgres.entity.CandidateQaVault;
 import com.autoapply.service.BotLogService;
 import com.autoapply.service.ConfigurationService;
 import com.autoapply.service.JobApplicationService;
+import com.autoapply.service.ResumeParserService;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.options.SelectOption;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.nio.file.Files;
@@ -50,8 +52,10 @@ public class FormAutofillerService {
                     CandidateProfile::getGithubUrl, ""),
             new VaultRule(List.of("portfolio", "website", "personal site"),
                     CandidateProfile::getPortfolioUrl, ""),
+            new VaultRule(List.of("are you a fresher", "fresher", "entry level"),
+                    p -> isCandidateFresher(p) ? "Yes" : "No", "Yes"),
             new VaultRule(List.of("experience", "years of experience", "total experience", "work experience", "exp in years"),
-                    p -> p.getQaVault().getExperienceYears(), "1"),
+                    p -> p.getQaVault().getExperienceYears(), "0"),
             new VaultRule(List.of("notice period", "notice_period", "joining time"),
                     p -> p.getQaVault().getNoticePeriod(), "Immediate"),
             new VaultRule(List.of("current/last ctc", "present/last ctc", "last ctc", "current ctc", "current salary", "current compensation", "present ctc", "present salary"),
@@ -65,23 +69,37 @@ public class FormAutofillerService {
             new VaultRule(List.of("require sponsorship", "need sponsorship", "visa sponsorship"),
                     p -> p.getQaVault().getRequireSponsorship(), "No"),
             new VaultRule(List.of("work authorization", "authorized to work", "legally authorized", "visa", "sponsorship"),
-                    p -> p.getQaVault().getWorkAuthorization(), "Yes")
+                    p -> p.getQaVault().getWorkAuthorization(), "Yes"),
+            new VaultRule(List.of("privacy policy", "terms and conditions", "terms of service", "i agree", "consent", "certify that", "acknowledge"),
+                    p -> "Yes", "Yes")
     );
 
     private final ConfigurationService configurationService;
     private final AiFormAnswerService aiFormAnswerService;
     private final JobApplicationService jobApplicationService;
     private final BotLogService botLogService;
+    private final ResumeParserService resumeParserService;
 
     public FormAutofillerService(
             ConfigurationService configurationService,
             AiFormAnswerService aiFormAnswerService,
             JobApplicationService jobApplicationService,
             BotLogService botLogService) {
+        this(configurationService, aiFormAnswerService, jobApplicationService, botLogService, null);
+    }
+
+    @Autowired
+    public FormAutofillerService(
+            ConfigurationService configurationService,
+            AiFormAnswerService aiFormAnswerService,
+            JobApplicationService jobApplicationService,
+            BotLogService botLogService,
+            ResumeParserService resumeParserService) {
         this.configurationService = configurationService;
         this.aiFormAnswerService = aiFormAnswerService;
         this.jobApplicationService = jobApplicationService;
         this.botLogService = botLogService;
+        this.resumeParserService = resumeParserService;
     }
 
     public record AutofillOutcome(
@@ -130,13 +148,15 @@ public class FormAutofillerService {
                     return new AutofillOutcome(false, false, filledCount, doubtCount, "Form tab closed");
                 }
                 if (PlaywrightBrowserManager.isHumanGatePresent(page)
-                        || PlaywrightBrowserManager.isPlatformSignedOut(page, platform)) {
-                    String msg = platform + " requested sign-in or human verification during application.";
+                        || PlaywrightBrowserManager.isPlatformSignedOut(page, platform)
+                        || PlaywrightBrowserManager.isAccountCreationOrLoginRequired(page)) {
+                    String msg = platform + " requested account sign-in or human verification during application.";
                     addHumanInterventionDoubt(msg, jobTitle, company, jobUrl, platform);
                     return new AutofillOutcome(false, true, filledCount, Math.max(doubtCount, 1), msg);
                 }
 
                 Locator scope = resolveFormScope(page);
+                String pageContext = extractPageContext(page);
 
                 // 1. Visible text inputs
                 List<Locator> textInputs = queryInScope(page, scope,
@@ -163,7 +183,7 @@ public class FormAutofillerService {
                             continue;
                         }
 
-                        Optional<String> aiAnswer = aiFormAnswerService.answerFormQuestion(label, jobTitle, company);
+                        Optional<String> aiAnswer = aiFormAnswerService.answerFormQuestion(label, jobTitle, company, pageContext);
                         if (aiAnswer.isPresent()) {
                             field.fill(aiAnswer.get());
                             botLogService.info("AUTOFILL", "AI-filled '" + label + "' -> '" + aiAnswer.get() + "'");
@@ -190,7 +210,15 @@ public class FormAutofillerService {
                             continue;
                         }
 
-                        Optional<String> aiAnswer = aiFormAnswerService.answerFormQuestion(label, jobTitle, company);
+                        Optional<String> vaultAnswer = matchVault(label, profile);
+                        if (vaultAnswer.isPresent()) {
+                            ta.fill(vaultAnswer.get());
+                            botLogService.info("AUTOFILL", "Auto-filled textarea '" + label + "' from QA Vault");
+                            filledCount++;
+                            continue;
+                        }
+
+                        Optional<String> aiAnswer = aiFormAnswerService.answerFormQuestion(label, jobTitle, company, pageContext);
                         if (aiAnswer.isPresent()) {
                             ta.fill(aiAnswer.get());
                             botLogService.info("AUTOFILL", "AI-filled textarea '" + label + "'");
@@ -240,9 +268,8 @@ public class FormAutofillerService {
                         boolean matched = false;
                         Optional<String> vaultAnswer = matchVault(label, profile);
                         if (vaultAnswer.isPresent()) {
-                            String vLower = vaultAnswer.get().toLowerCase();
                             for (String optText : optionTexts) {
-                                if (optText.toLowerCase().contains(vLower) || vLower.contains(optText.toLowerCase())) {
+                                if (matchesOption(optText, vaultAnswer.get())) {
                                     sel.selectOption(new SelectOption().setLabel(optText));
                                     botLogService.info("AUTOFILL", "Auto-selected '" + optText + "' for '" + label + "'");
                                     filledCount++;
@@ -258,11 +285,10 @@ public class FormAutofillerService {
                         String optionsCsv = String.join(", ", optionTexts.subList(0, Math.min(optionTexts.size(), 15)));
                         Optional<String> aiAnswer = aiFormAnswerService.answerFormQuestion(
                                 "For the dropdown question '" + label + "', which option should I select? Options: [" + optionsCsv + "]. Reply with ONLY the exact option text.",
-                                jobTitle, company);
+                                jobTitle, company, pageContext);
                         if (aiAnswer.isPresent()) {
-                            String aLower = aiAnswer.get().toLowerCase();
                             for (String optText : optionTexts) {
-                                if (optText.toLowerCase().contains(aLower) || aLower.contains(optText.toLowerCase())) {
+                                if (matchesOption(optText, aiAnswer.get())) {
                                     sel.selectOption(new SelectOption().setLabel(optText));
                                     botLogService.info("AUTOFILL", "AI-selected '" + optText + "' for '" + label + "'");
                                     filledCount++;
@@ -297,6 +323,19 @@ public class FormAutofillerService {
                         if (options.isEmpty()) {
                             continue;
                         }
+                        boolean anyChecked = false;
+                        for (Locator opt : options) {
+                            try {
+                                if (opt.isChecked()) {
+                                    anyChecked = true;
+                                    break;
+                                }
+                            } catch (Exception ignored) {
+                            }
+                        }
+                        if (anyChecked) {
+                            continue;
+                        }
 
                         List<String> optionLabels = new ArrayList<>();
                         for (Locator opt : options) {
@@ -313,10 +352,8 @@ public class FormAutofillerService {
                         boolean selected = false;
                         Optional<String> vaultAnswer = matchVault(question, profile);
                         if (vaultAnswer.isPresent()) {
-                            String vLower = vaultAnswer.get().toLowerCase();
                             for (int i = 0; i < optionLabels.size(); i++) {
-                                String lbl = optionLabels.get(i).toLowerCase();
-                                if (lbl.contains(vLower) || vLower.contains(lbl)) {
+                                if (matchesOption(optionLabels.get(i), vaultAnswer.get())) {
                                     selectRadioOrCheckbox(options.get(i));
                                     filledCount++;
                                     selected = true;
@@ -330,12 +367,10 @@ public class FormAutofillerService {
 
                         String joinedLabels = String.join(", ", optionLabels.subList(0, Math.min(optionLabels.size(), 10)));
                         Optional<String> aiAnswer = aiFormAnswerService.answerFormQuestion(
-                                question + " Options: [" + joinedLabels + "]", jobTitle, company);
+                                question + " Options: [" + joinedLabels + "]", jobTitle, company, pageContext);
                         if (aiAnswer.isPresent()) {
-                            String aLower = aiAnswer.get().toLowerCase();
                             for (int i = 0; i < optionLabels.size(); i++) {
-                                String lbl = optionLabels.get(i).toLowerCase();
-                                if (lbl.contains(aLower) || aLower.contains(lbl)) {
+                                if (matchesOption(optionLabels.get(i), aiAnswer.get())) {
                                     selectRadioOrCheckbox(options.get(i));
                                     filledCount++;
                                     selected = true;
@@ -655,7 +690,79 @@ public class FormAutofillerService {
                 }
             }
         }
+        if (resumeParserService != null
+                && !lower.contains("ctc")
+                && !lower.contains("salary")
+                && (lower.contains("current city")
+                || lower.contains("current location")
+                || lower.contains("your location")
+                || lower.contains("home city")
+                || lower.contains("city of residence")
+                || lower.contains("where are you located")
+                || lower.equals("city")
+                || lower.startsWith("city*")
+                || lower.contains("preferred location")
+                || lower.contains("preferred work location")
+                || lower.contains("preferred city"))) {
+            String resumeCity = resumeParserService.extractCandidateCityFromResume();
+            if (resumeCity != null && !resumeCity.isBlank()) {
+                return Optional.of(resumeCity);
+            }
+        }
         return Optional.empty();
+    }
+
+    private static boolean isCandidateFresher(CandidateProfile p) {
+        if (p == null || p.getQaVault() == null) {
+            return true;
+        }
+        String exp = p.getQaVault().getExperienceYears();
+        return exp == null || exp.isBlank() || "0".equals(exp.trim()) || "0.0".equals(exp.trim())
+                || exp.toLowerCase().contains("fresher");
+    }
+
+    static boolean matchesOption(String optionText, String desiredValue) {
+        if (optionText == null || desiredValue == null) {
+            return false;
+        }
+        String opt = optionText.toLowerCase().trim();
+        String desired = desiredValue.toLowerCase().trim();
+        if (opt.isBlank() || desired.isBlank()) {
+            return false;
+        }
+        if (opt.equals(desired)) {
+            return true;
+        }
+        if ("0".equals(desired)) {
+            return opt.contains("fresher")
+                    || opt.contains("entry")
+                    || opt.contains("no experience")
+                    || opt.contains("less than 1")
+                    || opt.contains("< 1")
+                    || opt.contains("<1")
+                    || opt.matches(".*\\b0\\s*[-to]+\\s*1\\b.*")
+                    || opt.matches(".*\\b0\\b.*");
+        }
+        if (desired.matches("\\d+")) {
+            return opt.matches(".*\\b" + java.util.regex.Pattern.quote(desired) + "\\b.*");
+        }
+        return opt.contains(desired) || desired.contains(opt);
+    }
+
+    private String extractPageContext(Page page) {
+        try {
+            if (page == null || page.isClosed()) {
+                return "";
+            }
+            String txt = page.innerText("body");
+            if (txt == null || txt.isBlank()) {
+                return "";
+            }
+            String collapsed = txt.replaceAll("\\s+", " ").trim();
+            return collapsed.length() > 700 ? collapsed.substring(0, 700) : collapsed;
+        } catch (Exception ignored) {
+            return "";
+        }
     }
 
     private static String extractFirstName(String fullName) {

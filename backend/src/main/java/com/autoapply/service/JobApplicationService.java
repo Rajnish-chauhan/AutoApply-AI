@@ -406,19 +406,24 @@ public class JobApplicationService {
     public String exportHistoryAsCsv() {
         List<JobApplication> apps = getAllHistory();
         StringWriter sw = new StringWriter();
+        java.time.format.DateTimeFormatter dateFmt =
+                java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+                        .withZone(java.time.ZoneId.systemDefault());
         try (CSVPrinter printer = new CSVPrinter(sw, CSVFormat.Builder.create()
-                .setHeader("URL", "Title", "Company", "Platform", "Status", "Detail", "Score", "Timestamp")
+                .setHeader("Company", "Role", "Platform", "Status", "Match Score", "Details", "Date", "Job URL")
                 .get())) {
             for (JobApplication app : apps) {
+                String scoreCell = app.getMatchScore() != null ? app.getMatchScore() + "%" : "-";
+                String dateCell = app.getCreatedAt() != null ? dateFmt.format(app.getCreatedAt()) : "-";
                 printer.printRecord(
-                        app.getUrl(),
-                        app.getTitle(),
-                        app.getCompany(),
-                        app.getPlatform(),
-                        app.getStatus(),
-                        app.getDetail(),
-                        app.getMatchScore() != null ? app.getMatchScore() : "",
-                        app.getCreatedAt()
+                        cleanCsvText(app.getCompany(), "Unknown Company"),
+                        cleanCsvText(app.getTitle(), "Unknown Role"),
+                        cleanCsvText(app.getPlatform(), "Web Search"),
+                        cleanCsvText(app.getStatus(), "-"),
+                        scoreCell,
+                        cleanCsvDetails(app.getDetail(), app.getAiReason()),
+                        dateCell,
+                        cleanCsvText(app.getUrl(), "")
                 );
             }
             return sw.toString();
@@ -426,5 +431,26 @@ public class JobApplicationService {
             botLogService.error("EXPORT", "CSV export failed: " + e.getMessage());
             throw new IllegalStateException("CSV export failed", e);
         }
+    }
+
+    private static String cleanCsvDetails(String detail, String aiReason) {
+        String raw = (detail != null && !detail.isBlank()) ? detail : (aiReason != null ? aiReason : "");
+        if (raw.isBlank()) {
+            return "-";
+        }
+        String singleLine = raw
+                .replaceAll("Skipped automatic waiting for [^\\n]+\\n*", "")
+                .replace("You can review and submit manually from Approvals when ready.", "")
+                .replaceAll("\\r?\\n+", " ")
+                .replaceAll("\\s{2,}", " ")
+                .trim();
+        return singleLine.isBlank() ? "-" : singleLine;
+    }
+
+    private static String cleanCsvText(String raw, String fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        return raw.replaceAll("\\r?\\n+", " ").replaceAll("\\s{2,}", " ").trim();
     }
 }
