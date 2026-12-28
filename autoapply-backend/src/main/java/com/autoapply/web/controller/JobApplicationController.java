@@ -61,7 +61,7 @@ public class JobApplicationController {
     public Map<String, Object> approveJob(@PathVariable Long id) {
         JobApplication job = jobApplicationRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Approval item not found: " + id));
-        jobApplicationService.updateStatus(id, "Manual Approval Apply", "Approved by user â€” applying in background");
+        jobApplicationService.updateStatus(id, "Manual Approval Apply", "Approved by user - applying in background");
         botOrchestratorService.applySingleApprovedJobAsync(job);
         return Map.of("approved", true, "jobId", id, "message", "Applying to approved job in background...");
     }

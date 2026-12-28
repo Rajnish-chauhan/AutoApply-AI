@@ -69,8 +69,7 @@ public class PlatformCrawlerService {
         if (settings.isSafeMode()) {
             long appliedToday = jobApplicationService.getAppliedTodayCount();
             if (appliedToday >= settings.getDailyApplyCap()) {
-                botLogService.warn("SAFETY", "ðŸ›¡ï¸ SAFETY LIMIT REACHED: Reached daily cap ("
-                        + appliedToday + "/" + settings.getDailyApplyCap() + "). Pausing bot.");
+                botLogService.warn("SAFETY", "Safety limit reached: daily cap (" + appliedToday + "/" + settings.getDailyApplyCap() + "). Pausing automation.");
                 stateHolder.setBotPaused(true);
                 return true;
             }
@@ -83,7 +82,7 @@ public class PlatformCrawlerService {
         int minD = Math.max(1, settings.getMinDelaySeconds());
         int maxD = Math.max(minD, settings.getMaxDelaySeconds());
         int delay = ThreadLocalRandom.current().nextInt(minD, maxD + 1);
-        botLogService.info("DELAY", "â³ Human Emulation: Pausing " + delay + "s...");
+        botLogService.info("DELAY", "Human emulation delay: waiting " + delay + "s...");
         PlaywrightBrowserManager.sleepSeconds(delay);
     }
 

@@ -43,7 +43,7 @@ public class JobScraperService {
         String effectiveLocation = (location == null || location.isBlank()) ? "India" : location.trim();
         int maxResults = Math.max(1, Math.min(limit, 25));
 
-        botLogService.info("SCRAPER", "âš¡ FAST SCRAPER: Searching '" + effectiveQuery + "' in '" + effectiveLocation + "'...");
+        botLogService.info("SCRAPER", "Fast scraper: Searching '" + effectiveQuery + "' in '" + effectiveLocation + "'...");
         List<ScrapedJobResult> results = new ArrayList<>();
 
         // 1. LinkedIn Public Guest Job Postings API via Jsoup
@@ -93,7 +93,7 @@ public class JobScraperService {
                     }
                 }
             }
-            botLogService.info("SCRAPER", "âš¡ Direct Scraper: Found " + results.size() + " fast LinkedIn job listings!");
+            botLogService.info("SCRAPER", "Direct scraper: Found " + results.size() + " LinkedIn job listings.");
         } catch (Exception e) {
             botLogService.warn("SCRAPER", "Fast scraper notice: " + e.getMessage());
         }

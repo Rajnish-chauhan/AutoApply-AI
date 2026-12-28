@@ -121,7 +121,7 @@ public class TailoredResumePdfService {
                 document.add(highlightsHeading);
 
                 for (String bullet : content.bulletPoints()) {
-                    Paragraph bp = new Paragraph("â€¢  " + bullet, bulletFont);
+                    Paragraph bp = new Paragraph("\u2022  " + bullet, bulletFont);
                     bp.setIndentationLeft(12f);
                     bp.setFirstLineIndent(-8f);
                     bp.setLeading(14f);
@@ -133,7 +133,7 @@ public class TailoredResumePdfService {
             }
 
             persistTailoredSnapshot(cand.getId(), safeTitleArg, safeCompanyArg, content, pdfPath.toString());
-            botLogService.info("PDF", "ðŸ“„ TAILORED RESUME CREATED: " + pdfPath);
+            botLogService.info("PDF", "Tailored resume generated: " + pdfPath);
             return new GeneratedPdfResult(fileName, pdfPath.toString(), content);
         } catch (Exception e) {
             botLogService.error("PDF", "Failed to build tailored resume PDF: " + e.getMessage());
