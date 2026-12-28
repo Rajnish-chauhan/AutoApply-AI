@@ -3,6 +3,7 @@ package com.autoapply.web.controller;
 import com.autoapply.service.BotLogService;
 import com.autoapply.service.ConfigurationService;
 import com.autoapply.web.dto.CredentialsRequest;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -34,7 +35,7 @@ public class CredentialsController {
     }
 
     @PutMapping
-    public CredentialsResponse updateCredentials(@RequestBody CredentialsRequest req) {
+    public CredentialsResponse updateCredentials(@Valid @RequestBody CredentialsRequest req) {
         configurationService.saveCredential(ConfigurationService.CRED_INDEED, req.indeedEmail(), req.indeedPassword(), null, null);
         configurationService.saveCredential(ConfigurationService.CRED_NAUKRI, req.naukriEmail(), req.naukriPassword(), null, null);
         configurationService.saveCredential(ConfigurationService.CRED_LINKEDIN, req.linkedinEmail(), req.linkedinPassword(), null, null);

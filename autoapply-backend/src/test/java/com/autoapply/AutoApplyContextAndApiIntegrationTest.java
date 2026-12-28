@@ -121,6 +121,13 @@ class AutoApplyContextAndApiIntegrationTest {
                 .andExpect(jsonPath("$.naukriEmail").value("user@naukri.com"))
                 .andExpect(jsonPath("$.hasNaukriPassword").value(true))
                 .andExpect(jsonPath("$.hasSmtpPassword").value(true));
+
+        String invalidPortPayload = credsPayload.replace("\"smtpPort\": 587", "\"smtpPort\": 99999");
+        mockMvc.perform(put("/api/credentials")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidPortPayload))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Validation Failed"));
     }
 
     @Test
