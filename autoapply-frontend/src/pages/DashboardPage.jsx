@@ -204,13 +204,13 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
   const getLogTone = (line) => {
     const lower = line.toLowerCase();
     if (lower.includes('error') || lower.includes('failed') || lower.includes('exception')) {
-      return 'text-red-400';
+      return 'text-rose-400';
     }
     if (lower.includes('safety limit') || lower.includes('warn') || lower.includes('paused') || lower.includes('doubt')) {
-      return 'text-amber-300';
+      return 'text-amber-200/90';
     }
     if ((lower.includes('applied') && !lower.includes('already applied') && !lower.includes('skipped')) || lower.includes('successfully') || lower.includes('completed')) {
-      return 'text-emerald-400';
+      return 'text-emerald-400/90';
     }
     return 'text-zinc-300';
   };

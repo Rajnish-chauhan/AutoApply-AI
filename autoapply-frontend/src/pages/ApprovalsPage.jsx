@@ -137,7 +137,7 @@ export function ApprovalsPage({ refreshAll }) {
                     </div>
                     <div>
                       <span className="text-zinc-500 block">Match Score</span>
-                      <span className="text-amber-300 font-medium">{selected.matchScore ?? '—'}%</span>
+                      <span className="text-zinc-100 font-medium">{selected.matchScore ?? '—'}%</span>
                     </div>
                     <div>
                       <span className="text-zinc-500 block">Listing URL</span>
@@ -157,7 +157,7 @@ export function ApprovalsPage({ refreshAll }) {
                   </div>
 
                   <div className="border-t border-zinc-800 pt-3">
-                    <span className="text-xs font-medium text-amber-300 block mb-1">Evaluation Reason</span>
+                    <span className="text-xs font-medium text-zinc-400 block mb-1">Evaluation Reason</span>
                     <p className="text-xs text-zinc-200 leading-relaxed">{selected.aiReason || 'N/A'}</p>
                   </div>
 

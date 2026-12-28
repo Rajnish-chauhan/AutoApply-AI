@@ -54,7 +54,7 @@ export function TagChipInput({
               type="button"
               onClick={() => removeItem(item)}
               title="Click to remove"
-              className="inline-flex items-center gap-1 rounded-md border border-zinc-700/80 bg-zinc-800/80 px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors hover:border-red-800/70 hover:bg-red-950/70 hover:text-red-200 cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-md border border-zinc-700/80 bg-zinc-800/80 px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-300 cursor-pointer"
             >
               <span>{item}</span>
               <X className="w-3 h-3 text-zinc-400" />

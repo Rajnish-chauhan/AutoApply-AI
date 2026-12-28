@@ -484,14 +484,14 @@ export function SettingsPage({ refreshAll }) {
             <div
               className={`flex items-start gap-2.5 rounded-md border px-3.5 py-2.5 text-xs ${
                 testBanner.ok
-                  ? 'border-emerald-800/70 bg-emerald-950/40 text-emerald-200'
-                  : 'border-red-800/70 bg-red-950/40 text-red-200'
+                  ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-200'
+                  : 'border-rose-500/20 bg-rose-500/10 text-rose-200'
               }`}
             >
               {testBanner.ok ? (
                 <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400 mt-0.5" />
               ) : (
-                <AlertCircle className="w-4 h-4 shrink-0 text-red-400 mt-0.5" />
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
               )}
               <span className="leading-relaxed break-words">{testBanner.text}</span>
             </div>

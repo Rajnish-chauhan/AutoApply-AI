@@ -4,8 +4,6 @@ import {
   MessageCircle,
   Copy,
   Mail,
-  MailCheck,
-  MailWarning,
   RefreshCw,
   Search,
   Phone,
@@ -190,8 +188,11 @@ export function ContactsPage() {
             <span>Contacts</span>
           </h1>
           <Link to="/credentials">
-            <Badge variant={smtpStatus.configured ? 'success' : 'warning'} className="gap-1.5">
-              {smtpStatus.configured ? <MailCheck className="w-3 h-3" /> : <MailWarning className="w-3 h-3" />}
+            <Badge
+              variant={smtpStatus.configured ? 'success' : 'secondary'}
+              dot={smtpStatus.configured ? 'success' : 'neutral'}
+              className="hover:border-zinc-700 hover:text-zinc-200 transition-colors"
+            >
               {smtpStatus.configured ? `Email Connected · ${smtpStatus.senderEmail}` : 'Connect Email (SMTP)'}
             </Badge>
           </Link>
@@ -269,7 +270,7 @@ export function ContactsPage() {
                         <td className="py-3 px-3 text-zinc-300">{c.role}</td>
                         <td className="py-3 px-3 text-zinc-300">{c.recruiterName}</td>
                         <td className="py-3 px-3 text-zinc-400">{c.email || '—'}</td>
-                        <td className="py-3 px-3 text-emerald-400 tabular-nums">{c.phone || '—'}</td>
+                        <td className="py-3 px-3 text-zinc-300 tabular-nums">{c.phone || '—'}</td>
                       </tr>
                     ))
                   )}
@@ -318,7 +319,7 @@ export function ContactsPage() {
                     }}
                     className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-xs font-medium border transition-colors ${
                       selected?.whatsappUrl
-                        ? 'border-emerald-800/70 bg-emerald-950/70 text-emerald-200 hover:bg-emerald-900/80'
+                        ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
                         : 'border-zinc-800 bg-zinc-900 text-zinc-500 pointer-events-none'
                     }`}
                   >

@@ -114,7 +114,7 @@ export function Sidebar({ metrics, mobileOpen = false, onClose }) {
                       <span
                         className={`px-1.5 py-0.5 text-[11px] font-medium rounded-md tabular-nums ${
                           item.badgeTone === 'warning'
-                            ? 'bg-amber-950/80 text-amber-300 border border-amber-800/60'
+                            ? 'bg-amber-500/10 text-amber-200 border border-amber-500/20'
                             : 'bg-zinc-800 text-zinc-200 border border-zinc-700'
                         }`}
                       >

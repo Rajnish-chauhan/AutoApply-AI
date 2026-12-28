@@ -6,8 +6,6 @@ import {
   ExternalLink,
   Check,
   Mail,
-  MailCheck,
-  MailWarning,
   RotateCcw,
   Paperclip,
   PenSquare,
@@ -331,8 +329,11 @@ export function SuggestionsPage({ refreshAll }) {
             <span>Email Outreach</span>
           </h1>
           <Link to="/credentials">
-            <Badge variant={smtpStatus.configured ? 'success' : 'warning'} className="gap-1.5">
-              {smtpStatus.configured ? <MailCheck className="w-3 h-3" /> : <MailWarning className="w-3 h-3" />}
+            <Badge
+              variant={smtpStatus.configured ? 'success' : 'secondary'}
+              dot={smtpStatus.configured ? 'success' : 'neutral'}
+              className="hover:border-zinc-700 hover:text-zinc-200 transition-colors"
+            >
               {smtpStatus.configured ? `Email Connected · ${smtpStatus.senderEmail}` : 'Connect Email (SMTP)'}
             </Badge>
           </Link>
@@ -427,7 +428,7 @@ export function SuggestionsPage({ refreshAll }) {
                           e.stopPropagation();
                           void handleDeleteDraft(d.id);
                         }}
-                        className="p-1.5 rounded text-zinc-500 hover:text-red-400 hover:bg-zinc-800 cursor-pointer shrink-0"
+                        className="p-1.5 rounded text-zinc-500 hover:text-rose-400 hover:bg-zinc-800 cursor-pointer shrink-0"
                         aria-label="Delete draft"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

@@ -4,14 +4,14 @@ import { ToastContext } from './toastContext';
 
 const STYLES = {
   success: {
-    wrap: 'border-emerald-800/70 bg-zinc-950/95 text-zinc-100',
+    wrap: 'border-emerald-500/25 bg-zinc-950/95 text-zinc-100',
     icon: CheckCircle2,
     iconClass: 'text-emerald-400',
   },
   error: {
-    wrap: 'border-red-800/70 bg-zinc-950/95 text-zinc-100',
+    wrap: 'border-rose-500/25 bg-zinc-950/95 text-zinc-100',
     icon: AlertCircle,
-    iconClass: 'text-red-400',
+    iconClass: 'text-rose-400',
   },
   info: {
     wrap: 'border-zinc-700 bg-zinc-950/95 text-zinc-100',

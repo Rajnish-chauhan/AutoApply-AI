@@ -184,7 +184,10 @@ export function CredentialsPage() {
         <CardHeader className="space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle icon={MailCheck}>Outbound Email (SMTP)</CardTitle>
-            <Badge variant={smtpConfigured ? 'success' : 'warning'}>
+            <Badge
+              variant={smtpConfigured ? 'success' : 'secondary'}
+              dot={smtpConfigured ? 'success' : 'neutral'}
+            >
               {smtpConfigured ? `Connected · ${form.smtpEmail}` : 'Not Configured'}
             </Badge>
           </div>

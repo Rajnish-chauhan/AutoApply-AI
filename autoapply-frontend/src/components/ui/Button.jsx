@@ -5,8 +5,8 @@ const VARIANTS = {
   secondary: 'bg-zinc-800 text-zinc-100 hover:bg-zinc-700 border border-zinc-700/80',
   outline: 'bg-transparent text-zinc-200 border border-zinc-800 hover:bg-zinc-900 hover:text-zinc-50',
   ghost: 'bg-transparent text-zinc-400 border border-transparent hover:bg-zinc-900 hover:text-zinc-100',
-  destructive: 'bg-red-950/70 text-red-200 border border-red-900/70 hover:bg-red-900/80',
-  success: 'bg-emerald-950/70 text-emerald-200 border border-emerald-800/70 hover:bg-emerald-900/80',
+  destructive: 'bg-rose-500/10 text-rose-300 border border-rose-500/25 hover:bg-rose-500/20 hover:text-rose-200',
+  success: 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20 hover:text-emerald-200',
 };
 
 const SIZES = {
