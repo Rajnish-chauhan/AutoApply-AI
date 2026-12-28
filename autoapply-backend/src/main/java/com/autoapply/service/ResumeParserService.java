@@ -5,6 +5,7 @@ import com.autoapply.domain.mongo.repository.ResumeDocumentRepository;
 import com.autoapply.domain.postgres.entity.CandidateProfile;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.reader.pdf.PagePdfDocumentReader;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -31,16 +32,19 @@ public class ResumeParserService {
     private final ResumeDocumentRepository resumeDocumentRepository;
     private final StringRedisTemplate redisTemplate;
     private final BotLogService botLogService;
+    private final boolean redisEnabled;
 
     public ResumeParserService(
             ConfigurationService configurationService,
             ResumeDocumentRepository resumeDocumentRepository,
             StringRedisTemplate redisTemplate,
-            BotLogService botLogService) {
+            BotLogService botLogService,
+            @Value("${autoapply.redis.enabled:true}") boolean redisEnabled) {
         this.configurationService = configurationService;
         this.resumeDocumentRepository = resumeDocumentRepository;
         this.redisTemplate = redisTemplate;
         this.botLogService = botLogService;
+        this.redisEnabled = redisEnabled;
     }
 
     public String extractResumeText() {
@@ -102,12 +106,14 @@ public class ResumeParserService {
     }
 
     private Optional<String> getCachedOrMongoFallback(Long candidateId) {
-        try {
-            String cached = redisTemplate.opsForValue().get(REDIS_RESUME_CACHE_KEY);
-            if (cached != null && !cached.isBlank()) {
-                return Optional.of(cached);
+        if (redisEnabled) {
+            try {
+                String cached = redisTemplate.opsForValue().get(REDIS_RESUME_CACHE_KEY);
+                if (cached != null && !cached.isBlank()) {
+                    return Optional.of(cached);
+                }
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
         }
         try {
             return resumeDocumentRepository.findTopByCandidateIdOrderByParsedAtDesc(candidateId)
@@ -119,6 +125,9 @@ public class ResumeParserService {
     }
 
     private void cacheResumeText(String text) {
+        if (!redisEnabled) {
+            return;
+        }
         try {
             if (text != null && !text.isBlank()) {
                 redisTemplate.opsForValue().set(REDIS_RESUME_CACHE_KEY, text, Duration.ofHours(12));

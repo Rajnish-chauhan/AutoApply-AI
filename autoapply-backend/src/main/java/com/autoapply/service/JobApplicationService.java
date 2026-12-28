@@ -6,6 +6,7 @@ import com.autoapply.domain.postgres.entity.JobApplication;
 import com.autoapply.domain.postgres.repository.JobApplicationRepository;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,23 +36,26 @@ public class JobApplicationService {
     private final ScrapedJobDocumentRepository scrapedJobDocumentRepository;
     private final StringRedisTemplate redisTemplate;
     private final BotLogService botLogService;
+    private final boolean redisEnabled;
 
     public JobApplicationService(
             JobApplicationRepository jobApplicationRepository,
             ScrapedJobDocumentRepository scrapedJobDocumentRepository,
             StringRedisTemplate redisTemplate,
-            BotLogService botLogService) {
+            BotLogService botLogService,
+            @Value("${autoapply.redis.enabled:true}") boolean redisEnabled) {
         this.jobApplicationRepository = jobApplicationRepository;
         this.scrapedJobDocumentRepository = scrapedJobDocumentRepository;
         this.redisTemplate = redisTemplate;
         this.botLogService = botLogService;
+        this.redisEnabled = redisEnabled;
     }
 
     public void warmUrlCache() {
         try {
             List<String> urls = jobApplicationRepository.findAllUrls();
             localUrlCache.addAll(urls);
-            if (!urls.isEmpty()) {
+            if (redisEnabled && !urls.isEmpty()) {
                 redisTemplate.opsForSet().add(REDIS_APPLIED_URLS_KEY, urls.toArray(String[]::new));
             }
         } catch (Exception ignored) {
@@ -65,13 +69,15 @@ public class JobApplicationService {
         if (localUrlCache.contains(url)) {
             return true;
         }
-        try {
-            Boolean member = redisTemplate.opsForSet().isMember(REDIS_APPLIED_URLS_KEY, url);
-            if (Boolean.TRUE.equals(member)) {
-                localUrlCache.add(url);
-                return true;
+        if (redisEnabled) {
+            try {
+                Boolean member = redisTemplate.opsForSet().isMember(REDIS_APPLIED_URLS_KEY, url);
+                if (Boolean.TRUE.equals(member)) {
+                    localUrlCache.add(url);
+                    return true;
+                }
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
         }
         boolean existsInDb = jobApplicationRepository.existsByUrl(url);
         if (existsInDb) {
@@ -115,12 +121,14 @@ public class JobApplicationService {
 
         JobApplication saved = jobApplicationRepository.save(app);
         localUrlCache.add(url);
-        try {
-            redisTemplate.opsForSet().add(REDIS_APPLIED_URLS_KEY, url);
-            if ("Applied".equals(status) || "Manual Approval Apply".equals(status)) {
-                incrementDailyCounter(REDIS_APPLIED_TODAY_PREFIX);
+        if (redisEnabled) {
+            try {
+                redisTemplate.opsForSet().add(REDIS_APPLIED_URLS_KEY, url);
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
+        }
+        if ("Applied".equals(status) || "Manual Approval Apply".equals(status)) {
+            incrementDailyCounter(REDIS_APPLIED_TODAY_PREFIX);
         }
         return saved;
     }
@@ -172,9 +180,15 @@ public class JobApplicationService {
         return getDailyCounter(REDIS_MATCHES_TODAY_PREFIX);
     }
 
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> memoryCounters = new java.util.concurrent.ConcurrentHashMap<>();
+
     private void incrementDailyCounter(String prefix) {
+        String key = prefix + LocalDate.now();
+        memoryCounters.merge(key, 1L, Long::sum);
+        if (!redisEnabled) {
+            return;
+        }
         try {
-            String key = prefix + LocalDate.now();
             redisTemplate.opsForValue().increment(key);
             redisTemplate.expire(key, Duration.ofDays(2));
         } catch (Exception ignored) {
@@ -182,11 +196,15 @@ public class JobApplicationService {
     }
 
     private long getDailyCounter(String prefix) {
+        String key = prefix + LocalDate.now();
+        if (!redisEnabled) {
+            return memoryCounters.getOrDefault(key, 0L);
+        }
         try {
-            String val = redisTemplate.opsForValue().get(prefix + LocalDate.now());
-            return val != null ? Long.parseLong(val) : 0L;
+            String val = redisTemplate.opsForValue().get(key);
+            return val != null ? Long.parseLong(val) : memoryCounters.getOrDefault(key, 0L);
         } catch (Exception e) {
-            return 0L;
+            return memoryCounters.getOrDefault(key, 0L);
         }
     }
 

@@ -4,6 +4,7 @@ import com.autoapply.domain.mongo.document.BotLogDocument;
 import com.autoapply.domain.mongo.repository.BotLogDocumentRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
@@ -30,14 +31,17 @@ public class BotLogService {
     private final StringRedisTemplate redisTemplate;
     private final BotLogDocumentRepository botLogRepository;
     private final SimpMessagingTemplate messagingTemplate;
+    private final boolean redisEnabled;
 
     public BotLogService(
             StringRedisTemplate redisTemplate,
             BotLogDocumentRepository botLogRepository,
-            SimpMessagingTemplate messagingTemplate) {
+            SimpMessagingTemplate messagingTemplate,
+            @Value("${autoapply.redis.enabled:true}") boolean redisEnabled) {
         this.redisTemplate = redisTemplate;
         this.botLogRepository = botLogRepository;
         this.messagingTemplate = messagingTemplate;
+        this.redisEnabled = redisEnabled;
     }
 
     public void info(String category, String message) {
@@ -65,11 +69,13 @@ public class BotLogService {
             memoryRing.pollFirst();
         }
 
-        try {
-            redisTemplate.opsForList().rightPush(REDIS_LOGS_KEY, formatted);
-            redisTemplate.opsForList().trim(REDIS_LOGS_KEY, -MAX_LOG_ENTRIES, -1);
-        } catch (Exception ignored) {
-            // Redis may be offline during isolated unit tests; memoryRing remains authoritative
+        if (redisEnabled) {
+            try {
+                redisTemplate.opsForList().rightPush(REDIS_LOGS_KEY, formatted);
+                redisTemplate.opsForList().trim(REDIS_LOGS_KEY, -MAX_LOG_ENTRIES, -1);
+            } catch (Exception ignored) {
+                // Redis may be offline during isolated unit tests; memoryRing remains authoritative
+            }
         }
 
         try {
@@ -94,12 +100,14 @@ public class BotLogService {
 
     public List<String> getRecentLogs(String searchQuery) {
         List<String> logs = new ArrayList<>();
-        try {
-            List<String> redisLogs = redisTemplate.opsForList().range(REDIS_LOGS_KEY, 0, -1);
-            if (redisLogs != null && !redisLogs.isEmpty()) {
-                logs.addAll(redisLogs);
+        if (redisEnabled) {
+            try {
+                List<String> redisLogs = redisTemplate.opsForList().range(REDIS_LOGS_KEY, 0, -1);
+                if (redisLogs != null && !redisLogs.isEmpty()) {
+                    logs.addAll(redisLogs);
+                }
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
         }
 
         if (logs.isEmpty()) {

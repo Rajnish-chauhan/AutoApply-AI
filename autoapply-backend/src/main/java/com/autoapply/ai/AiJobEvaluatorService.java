@@ -4,6 +4,8 @@ import com.autoapply.domain.postgres.entity.CandidateProfile;
 import com.autoapply.domain.postgres.entity.SearchSettings;
 import com.autoapply.service.BotLogService;
 import com.autoapply.service.ConfigurationService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
@@ -27,6 +29,7 @@ public class AiJobEvaluatorService {
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
     private final BotLogService botLogService;
+    private final boolean redisEnabled;
 
     public AiJobEvaluatorService(
             DynamicAiClientFactory aiClientFactory,
@@ -34,11 +37,23 @@ public class AiJobEvaluatorService {
             StringRedisTemplate redisTemplate,
             ObjectMapper objectMapper,
             BotLogService botLogService) {
+        this(aiClientFactory, configurationService, redisTemplate, objectMapper, botLogService, true);
+    }
+
+    @Autowired
+    public AiJobEvaluatorService(
+            DynamicAiClientFactory aiClientFactory,
+            ConfigurationService configurationService,
+            StringRedisTemplate redisTemplate,
+            ObjectMapper objectMapper,
+            BotLogService botLogService,
+            @Value("${autoapply.redis.enabled:true}") boolean redisEnabled) {
         this.aiClientFactory = aiClientFactory;
         this.configurationService = configurationService;
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
         this.botLogService = botLogService;
+        this.redisEnabled = redisEnabled;
     }
 
     public JobEvaluationResult evaluateJob(String jobTitle, String jobDescription) {
@@ -52,12 +67,14 @@ public class AiJobEvaluatorService {
         String snippet = jobDescription == null ? "" : jobDescription.substring(0, Math.min(jobDescription.length(), 2000));
 
         String cacheKey = REDIS_EVAL_PREFIX + sha256(jobTitle + "|" + snippet + "|" + skillsStr + "|" + minScore);
-        try {
-            String cachedJson = redisTemplate.opsForValue().get(cacheKey);
-            if (cachedJson != null && !cachedJson.isBlank()) {
-                return objectMapper.readValue(cachedJson, JobEvaluationResult.class);
+        if (redisEnabled) {
+            try {
+                String cachedJson = redisTemplate.opsForValue().get(cacheKey);
+                if (cachedJson != null && !cachedJson.isBlank()) {
+                    return objectMapper.readValue(cachedJson, JobEvaluationResult.class);
+                }
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
         }
 
         String prompt = """
@@ -85,9 +102,11 @@ public class AiJobEvaluatorService {
         String reply = aiClientFactory.callWithRetry(prompt);
         JobEvaluationResult result = parseEvaluationJson(reply, minScore);
 
-        try {
-            redisTemplate.opsForValue().set(cacheKey, objectMapper.writeValueAsString(result), Duration.ofHours(6));
-        } catch (Exception ignored) {
+        if (redisEnabled) {
+            try {
+                redisTemplate.opsForValue().set(cacheKey, objectMapper.writeValueAsString(result), Duration.ofHours(6));
+            } catch (Exception ignored) {
+            }
         }
         return result;
     }

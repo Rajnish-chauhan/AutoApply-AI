@@ -27,6 +27,8 @@ autoapply-frontend/.vite/
 npm-debug.log*
 
 # Runtime Artifacts, Logs & Browser Profiles
+autoapply-backend/data/
+data/
 tailored_resumes/
 screenshots/
 uploads/

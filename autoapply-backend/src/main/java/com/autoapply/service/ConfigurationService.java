@@ -8,6 +8,7 @@ import com.autoapply.domain.postgres.repository.CandidateProfileRepository;
 import com.autoapply.domain.postgres.repository.PlatformCredentialRepository;
 import com.autoapply.domain.postgres.repository.SearchSettingsRepository;
 import com.autoapply.security.CryptoService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,16 +30,22 @@ public class ConfigurationService {
     private final SearchSettingsRepository settingsRepository;
     private final PlatformCredentialRepository credentialRepository;
     private final CryptoService cryptoService;
+    private final String defaultOllamaBaseUrl;
+    private final String defaultOllamaModel;
 
     public ConfigurationService(
             CandidateProfileRepository profileRepository,
             SearchSettingsRepository settingsRepository,
             PlatformCredentialRepository credentialRepository,
-            CryptoService cryptoService) {
+            CryptoService cryptoService,
+            @Value("${spring.ai.ollama.base-url:http://127.0.0.1:11434}") String defaultOllamaBaseUrl,
+            @Value("${spring.ai.ollama.chat.options.model:qwen2.5:7b}") String defaultOllamaModel) {
         this.profileRepository = profileRepository;
         this.settingsRepository = settingsRepository;
         this.credentialRepository = credentialRepository;
         this.cryptoService = cryptoService;
+        this.defaultOllamaBaseUrl = defaultOllamaBaseUrl;
+        this.defaultOllamaModel = defaultOllamaModel;
     }
 
     @Transactional
@@ -80,7 +87,12 @@ public class ConfigurationService {
     public SearchSettings getOrCreateSettings() {
         return settingsRepository.findAll().stream()
                 .findFirst()
-                .orElseGet(() -> settingsRepository.save(new SearchSettings()));
+                .orElseGet(() -> {
+                    SearchSettings initial = new SearchSettings();
+                    initial.setOllamaBaseUrl(defaultOllamaBaseUrl);
+                    initial.setOllamaModel(defaultOllamaModel);
+                    return settingsRepository.save(initial);
+                });
     }
 
     @Transactional
