@@ -1,0 +1,39 @@
+# IDE & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+config.json
+
+# Java / Maven
+backend/target/
+backend/.mvn/timing.properties
+*.class
+*.jar
+*.war
+*.ear
+hs_err_pid*
+
+# Node / React / Vite
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+
+# Runtime Artifacts, Logs & Browser Profiles
+tailored_resumes/
+screenshots/
+uploads/
+edge-debug-profile/
+*.log
+*.png
+*.jpg
+*.jpeg
+applied_jobs*.csv
+recruiter_contacts*.csv
