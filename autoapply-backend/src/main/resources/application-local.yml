@@ -29,6 +29,8 @@ spring:
 
 management:
   health:
+    mongodb:
+      enabled: false
     redis:
       enabled: false
 
