@@ -3,7 +3,7 @@ import { RefreshCw, Zap, Save, Plus, Eye, EyeOff, CheckCircle2, AlertCircle } fr
 import { settingsApi } from '../api/client';
 import { TagChipInput } from '../components/common/TagChipInput';
 import { Button } from '../components/ui/Button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
+import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Field, Input, Select } from '../components/ui/Input';
 import { Switch } from '../components/ui/Switch';
 import { Badge } from '../components/ui/Badge';
@@ -247,12 +247,7 @@ export function SettingsPage({ refreshAll }) {
   return (
     <form onSubmit={handleSave} className="space-y-5 max-w-5xl">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-zinc-50">AI &amp; Search Preferences</h1>
-          <p className="text-xs text-zinc-400 mt-0.5">
-            Switch between local Ollama or any Cloud API key with identical AutoApply AI behavior.
-          </p>
-        </div>
+        <h1 className="text-xl font-semibold tracking-tight text-zinc-50">AI &amp; Preferences</h1>
         <Button type="submit" loading={saving}>
           <Save className="w-3.5 h-3.5" />
           Save Changes
@@ -261,10 +256,7 @@ export function SettingsPage({ refreshAll }) {
 
       <Card>
         <CardHeader>
-          <CardTitle>AI Engine Provider</CardTitle>
-          <CardDescription>
-            AutoApply AI enforces the same system prompt and workflows across all local and cloud models.
-          </CardDescription>
+          <CardTitle>AI Provider</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-2 gap-1 rounded-md border border-zinc-800 bg-zinc-950 p-1 max-w-md">
@@ -293,7 +285,7 @@ export function SettingsPage({ refreshAll }) {
           {form.aiProvider === 'local' ? (
             <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <Field label="Ollama Base URL" hint="Default local daemon runs on http://127.0.0.1:11434">
+                <Field label="Ollama Base URL">
                   <Input
                     type="text"
                     value={form.ollamaBaseUrl || ''}
@@ -302,7 +294,7 @@ export function SettingsPage({ refreshAll }) {
                   />
                 </Field>
 
-                <Field label="Local Model" hint="Type any Ollama model tag manually or pick an installed tag below">
+                <Field label="Local Model">
                   <div className="space-y-2">
                     <div className="flex gap-2">
                       <Input
@@ -478,17 +470,16 @@ export function SettingsPage({ refreshAll }) {
       <Card>
         <CardHeader>
           <CardTitle>Search Queries &amp; Exclusions</CardTitle>
-          <CardDescription>Keywords targeted during discovery and terms that disqualify a job listing.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <TagChipInput
-            label="Target Job Queries (Optional)"
+            label="Target Queries"
             items={form.queries}
             onChange={(queries) => setForm({ ...form, queries })}
             placeholder="e.g. Java Spring Boot Developer"
           />
           <TagChipInput
-            label="Skip Keywords (Optional)"
+            label="Excluded Keywords"
             items={form.skipKeywords}
             onChange={(skipKeywords) => setForm({ ...form, skipKeywords })}
             placeholder="e.g. Senior Staff, Unpaid, PHP"
@@ -499,7 +490,6 @@ export function SettingsPage({ refreshAll }) {
       <Card>
         <CardHeader>
           <CardTitle>Geographic Scope</CardTitle>
-          <CardDescription>Restrict job discovery by country or specific cities and states.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <Select
@@ -578,8 +568,7 @@ export function SettingsPage({ refreshAll }) {
 
       <Card>
         <CardHeader>
-          <CardTitle>Safety Controls, Thresholds &amp; Platforms</CardTitle>
-          <CardDescription>Configure daily rate caps, minimum AI fit threshold, and enabled job boards.</CardDescription>
+          <CardTitle>Safety &amp; Platforms</CardTitle>
         </CardHeader>
         <CardContent className="space-y-5">
           <div className="rounded-md border border-zinc-800 bg-zinc-950/60 p-3.5">
@@ -587,7 +576,7 @@ export function SettingsPage({ refreshAll }) {
               checked={Boolean(form.safeMode)}
               onChange={(checked) => setForm({ ...form, safeMode: checked })}
               label="Account Safety Mode"
-              description="Enforces daily application cap and randomized human-paced intervals between submissions."
+              description="Enforce daily cap and pacing delays"
             />
           </div>
 

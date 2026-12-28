@@ -53,10 +53,10 @@ export function Sidebar({ metrics, mobileOpen = false, onClose }) {
       : 'bg-emerald-500';
 
   const statusText = metrics.botPaused
-    ? 'Automation paused'
+    ? 'Paused'
     : metrics.botRunning
       ? metrics.currentStatus || 'Running'
-      : 'Bot Ready (Idle)';
+      : 'Ready';
 
   const content = (
     <div className="flex flex-col justify-between h-full">
@@ -66,10 +66,7 @@ export function Sidebar({ metrics, mobileOpen = false, onClose }) {
             <div className="h-8 w-8 rounded-md bg-zinc-50 text-zinc-950 flex items-center justify-center shrink-0">
               <Briefcase className="w-4 h-4" />
             </div>
-            <div>
-              <span className="block text-sm font-semibold tracking-tight text-zinc-100">AutoApply AI</span>
-              <span className="block text-[11px] text-zinc-400">Job Search Workspace</span>
-            </div>
+            <span className="text-sm font-semibold tracking-tight text-zinc-100">AutoApply AI</span>
           </div>
           {onClose && (
             <button

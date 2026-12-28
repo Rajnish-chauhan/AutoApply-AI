@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Copy, FileText, ExternalLink, Check, Mail, RotateCcw, Paperclip } from 'lucide-react';
 import { aiApi, contactsApi, jobsApi } from '../api/client';
 import { Button } from '../components/ui/Button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
+import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Field, Input, Textarea } from '../components/ui/Input';
 import { Badge } from '../components/ui/Badge';
 import { useToast } from '../components/ui/toastContext';
@@ -144,17 +144,12 @@ export function SuggestionsPage({ refreshAll }) {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Outreach Queue</h1>
-        <p className="text-xs text-zinc-400 mt-0.5">
-          Jobs requiring direct email outreach or career portal submission.
-        </p>
-      </div>
+      <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Outreach Queue</h1>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <Card className="lg:col-span-6 overflow-hidden flex flex-col h-[620px]">
           <CardHeader className="border-b border-zinc-800/80 pb-3">
-            <CardTitle>Pending Opportunities ({items.length})</CardTitle>
+            <CardTitle>Pending ({items.length})</CardTitle>
           </CardHeader>
           <div className="flex-1 overflow-y-auto">
             <table className="w-full text-left border-collapse">
@@ -169,7 +164,7 @@ export function SuggestionsPage({ refreshAll }) {
                 {items.length === 0 ? (
                   <tr>
                     <td colSpan={3} className="py-12 text-center text-zinc-500 text-xs">
-                      No suggested jobs waiting in queue.
+                      Queue is empty
                     </td>
                   </tr>
                 ) : (
@@ -194,12 +189,7 @@ export function SuggestionsPage({ refreshAll }) {
 
         <Card className="lg:col-span-6 flex flex-col h-[620px]">
           <CardHeader className="border-b border-zinc-800/80 pb-3 flex-row items-center justify-between space-y-0">
-            <div>
-              <CardTitle>{selected ? `${selected.title} · ${selected.company}` : 'Outreach Composer'}</CardTitle>
-              <CardDescription>
-                {selected ? 'Edit draft, attach tailored PDF, and send or open listing.' : 'Select a job to compose.'}
-              </CardDescription>
-            </div>
+            <CardTitle>{selected ? `${selected.title} · ${selected.company}` : 'Composer'}</CardTitle>
             {selected && (
               <Button variant="ghost" size="sm" loading={generating} onClick={() => generateDraft(selected)}>
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -209,7 +199,7 @@ export function SuggestionsPage({ refreshAll }) {
           </CardHeader>
 
           <CardContent className="flex-1 min-h-0 flex flex-col gap-3 pt-4">
-            <Field label="Recipient Email (optional for portal links)">
+            <Field label="Recipient Email">
               <Input
                 type="email"
                 disabled={!selected}
@@ -220,12 +210,12 @@ export function SuggestionsPage({ refreshAll }) {
             </Field>
 
             <div className="flex-1 min-h-0 flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-zinc-300">Cover Letter Draft</span>
+              <span className="text-xs font-medium text-zinc-300">Cover Letter</span>
               <Textarea
                 value={draft}
                 disabled={!selected}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="Select a suggested job from the list to draft a tailored cover letter..."
+                placeholder="Select a job to generate a draft..."
                 className="flex-1 resize-none leading-relaxed"
               />
             </div>

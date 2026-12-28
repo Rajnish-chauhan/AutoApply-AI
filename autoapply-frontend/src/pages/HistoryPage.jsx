@@ -75,7 +75,7 @@ export function HistoryPage() {
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Applications</h1>
           <p className="text-xs text-zinc-400 mt-0.5 tabular-nums">
-            Showing {filtered.length} of {rows.length} evaluated opportunities
+            {filtered.length} / {rows.length}
           </p>
         </div>
 
@@ -143,7 +143,7 @@ export function HistoryPage() {
                 {filtered.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-12 text-center text-zinc-500 text-xs">
-                      No application records match the current filter.
+                      No applications yet
                     </td>
                   </tr>
                 ) : (

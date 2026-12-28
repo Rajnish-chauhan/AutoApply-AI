@@ -109,12 +109,7 @@ export function ContactsPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Contacts &amp; Outreach</h1>
-          <p className="text-xs text-zinc-400 mt-0.5">
-            Extracted recruiter contacts, personalized pitches, and sent email history.
-          </p>
-        </div>
+        <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Contacts</h1>
 
         <div className="flex flex-wrap items-center gap-2">
           {activeTab === 'directory' && (
@@ -172,7 +167,7 @@ export function ContactsPage() {
                   {contacts.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="py-12 text-center text-zinc-500">
-                        No recruiter contacts discovered yet.
+                        No contacts yet
                       </td>
                     </tr>
                   ) : (
@@ -201,13 +196,13 @@ export function ContactsPage() {
             <CardHeader className="border-b border-zinc-800/80 pb-3 flex-row items-center justify-between space-y-0">
               <div>
                 <CardTitle>
-                  {selected ? `${selected.role} · ${selected.company}` : 'Select a Recruiter Contact'}
+                  {selected ? `${selected.role} · ${selected.company}` : 'Contact'}
                 </CardTitle>
-                <CardDescription>
-                  {selected
-                    ? `${selected.recruiterName || 'Hiring Contact'} · Source: ${selected.platform}`
-                    : 'Choose a contact row to draft a message or initiate outreach.'}
-                </CardDescription>
+                {selected && (
+                  <CardDescription>
+                    {selected.recruiterName || 'Hiring Contact'} · {selected.platform}
+                  </CardDescription>
+                )}
               </div>
               {selected && (
                 <Button variant="ghost" size="sm" loading={generating} onClick={() => generatePitch(selected)}>
@@ -281,7 +276,7 @@ export function ContactsPage() {
                   value={pitch}
                   disabled={!selected}
                   onChange={(e) => setPitch(e.target.value)}
-                  placeholder="Select a recruiter contact to generate a custom outreach message..."
+                  placeholder="Select a contact to generate an outreach draft..."
                   className="flex-1 resize-none leading-relaxed"
                 />
               </div>
@@ -319,7 +314,7 @@ export function ContactsPage() {
                   {outreachLogs.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-12 text-center text-zinc-500 text-xs">
-                        No outreach emails sent yet.
+                        No sent emails yet
                       </td>
                     </tr>
                   ) : (

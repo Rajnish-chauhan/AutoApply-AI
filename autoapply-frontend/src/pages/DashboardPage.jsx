@@ -27,7 +27,7 @@ import {
 import { aiApi, dashboardApi } from '../api/client';
 import { MetricCard } from '../components/common/MetricCard';
 import { Button } from '../components/ui/Button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
+import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { Input } from '../components/ui/Input';
 import { useToast } from '../components/ui/toastContext';
@@ -240,28 +240,25 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
         <MetricCard
           label="Applications Sent"
           value={metrics.applied ?? 0}
-          helper={`${metrics.appliedToday ?? 0} submitted today`}
+          helper={`${metrics.appliedToday ?? 0} today`}
           icon={CheckCircle2}
           valueClassName="text-zinc-50"
         />
         <MetricCard
           label="Skipped"
           value={metrics.skipped ?? 0}
-          helper="Filtered by criteria"
           icon={Ban}
           valueClassName="text-zinc-300"
         />
         <MetricCard
           label="Total Evaluated"
           value={metrics.totalEvaluated ?? 0}
-          helper={`${metrics.suggested ?? 0} in outreach queue`}
           icon={Activity}
           valueClassName="text-zinc-50"
         />
         <MetricCard
           label="Match Rate"
           value={`${metrics.successRate?.toFixed(1) ?? '0.0'}%`}
-          helper={`${metrics.approvalNeeded ?? 0} pending review`}
           icon={TrendingUp}
           valueClassName="text-emerald-400"
         />
@@ -271,10 +268,7 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
         <div className="lg:col-span-6 space-y-4">
           <Card className="flex flex-col h-[284px]">
             <CardHeader className="pb-2.5 flex-row items-center justify-between space-y-0 gap-2">
-              <div>
-                <CardTitle>Activity Log</CardTitle>
-                <CardDescription>Real-time events from scraper and AI evaluator</CardDescription>
-              </div>
+              <CardTitle>Activity Log</CardTitle>
               <div className="flex items-center gap-1.5">
                 <div className="relative w-36 sm:w-44">
                   <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-2.5" />
@@ -312,9 +306,7 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
                 className="flex-1 rounded-md border border-zinc-800 bg-zinc-950 p-3 overflow-y-auto font-mono text-xs space-y-1"
               >
                 {filteredLogs.length === 0 ? (
-                  <p className="text-zinc-500 py-4 text-center">
-                    No activity recorded yet. Start automation or update settings to stream events.
-                  </p>
+                  <p className="text-zinc-500 py-4 text-center">No activity logs</p>
                 ) : (
                   filteredLogs.map((entry, idx) => (
                     <div key={idx} className={`leading-relaxed break-words ${getLogTone(entry)}`}>
@@ -328,8 +320,7 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
 
           <Card className="flex flex-col h-[284px]">
             <CardHeader className="pb-2">
-              <CardTitle>Pipeline Breakdown</CardTitle>
-              <CardDescription>Application distribution by outcome and source</CardDescription>
+              <CardTitle>Analytics</CardTitle>
             </CardHeader>
             <CardContent className="flex-1 min-h-0 grid grid-cols-2 gap-3 items-center">
               <div className="flex flex-col items-center justify-center h-full">
@@ -414,10 +405,7 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
             <CardHeader className="pb-3 flex-row items-center justify-between space-y-0 border-b border-zinc-800/80 mb-3">
               <div className="flex items-center gap-2">
                 <MessageSquare className="w-4 h-4 text-zinc-400" />
-                <div>
-                  <CardTitle>AutoApply AI Assistant</CardTitle>
-                  <CardDescription>Resume Q&amp;A, job search, and workspace controls</CardDescription>
-                </div>
+                <CardTitle>AutoApply AI</CardTitle>
               </div>
               {chatMessages.length > 0 && (
                 <Button
@@ -438,11 +426,8 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
                 className="flex-1 rounded-md border border-zinc-800 bg-zinc-950 p-3.5 overflow-y-auto space-y-3 mb-3"
               >
                 {chatMessages.length === 0 && (
-                  <div className="space-y-3 py-2">
-                    <p className="text-xs text-zinc-400 leading-relaxed">
-                      Ask about your uploaded resume, search live openings, or update preferences using natural
-                      language. Works consistently across Local Ollama and Cloud API providers.
-                    </p>
+                  <div className="space-y-2.5 py-1">
+                    <p className="text-xs text-zinc-500">Suggested prompts</p>
                     <div className="flex flex-wrap gap-2">
                       {STARTER_PROMPTS.map((prompt) => (
                         <button
@@ -496,7 +481,7 @@ export function DashboardPage({ metrics, logs, refreshAll }) {
                   type="text"
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
-                  placeholder="Ask AutoApply AI about your resume, jobs, or settings..."
+                  placeholder="Ask AutoApply AI..."
                   className="flex-1"
                 />
                 <Button type="submit" loading={chatLoading} disabled={!chatInput.trim()}>

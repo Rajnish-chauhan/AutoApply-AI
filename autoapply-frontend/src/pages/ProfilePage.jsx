@@ -3,7 +3,7 @@ import { Save, Upload, FileCheck } from 'lucide-react';
 import { profileApi } from '../api/client';
 import { TagChipInput } from '../components/common/TagChipInput';
 import { Button } from '../components/ui/Button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
+import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Field, Input, Select } from '../components/ui/Input';
 import { useToast } from '../components/ui/toastContext';
 
@@ -96,12 +96,7 @@ export function ProfilePage() {
   return (
     <form onSubmit={handleSave} className="space-y-5 max-w-5xl">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Resume &amp; Profile</h1>
-          <p className="text-xs text-zinc-400 mt-0.5">
-            Used for form autofill, resume PDF parsing, cover letters, and match scoring.
-          </p>
-        </div>
+        <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Resume &amp; Profile</h1>
         <Button type="submit" loading={saving}>
           <Save className="w-3.5 h-3.5" />
           Save Profile
@@ -111,11 +106,10 @@ export function ProfilePage() {
       <Card>
         <CardHeader>
           <CardTitle>Personal Details</CardTitle>
-          <CardDescription>Contact details populated into job applications. All fields can be edited or left optional.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Field label="Full Name (Optional)">
+            <Field label="Full Name">
               <Input
                 type="text"
                 value={profile.fullName ?? ''}
@@ -123,7 +117,7 @@ export function ProfilePage() {
                 placeholder="Your Full Name"
               />
             </Field>
-            <Field label="Email Address (Optional)">
+            <Field label="Email Address">
               <Input
                 type="email"
                 value={profile.email ?? ''}
@@ -131,11 +125,7 @@ export function ProfilePage() {
                 placeholder="you@example.com"
               />
             </Field>
-            <Field
-              label="Phone with Country Code (Optional)"
-              hint="Enter dial code (e.g. +91) and phone number, or pick a quick dial code below."
-              className="md:col-span-2"
-            >
+            <Field label="Phone with Country Code" className="md:col-span-2">
               <div className="space-y-2">
                 <div className="flex flex-col sm:flex-row gap-2">
                   <Input
@@ -150,13 +140,12 @@ export function ProfilePage() {
                     type="text"
                     value={profile.phone ?? ''}
                     onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
-                    placeholder="Phone number (e.g. 9876543210)"
+                    placeholder="9876543210"
                     className="flex-1"
                     aria-label="Phone Number"
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] text-zinc-500">Quick dial codes:</span>
                   {['+91', '+1', '+44', '+61', '+65', '+971'].map((code) => (
                     <button
                       key={code}
@@ -176,8 +165,7 @@ export function ProfilePage() {
             </Field>
           </div>
 
-          <div className="flex items-center justify-between gap-3 pt-3 border-t border-zinc-800/70">
-            <span className="text-[11px] text-zinc-500">Save personal contact and country code updates directly.</span>
+          <div className="flex justify-end pt-3 border-t border-zinc-800/70">
             <Button type="submit" size="sm" loading={saving}>
               <Save className="w-3.5 h-3.5" />
               Save
@@ -188,12 +176,11 @@ export function ProfilePage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Links &amp; Resume PDF (Optional)</CardTitle>
-          <CardDescription>Upload a PDF resume to parse and index into semantic context.</CardDescription>
+          <CardTitle>Links &amp; Resume PDF</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Field label="LinkedIn URL (Optional)">
+            <Field label="LinkedIn">
               <Input
                 type="text"
                 value={profile.linkedinUrl || ''}
@@ -201,7 +188,7 @@ export function ProfilePage() {
                 placeholder="https://linkedin.com/in/..."
               />
             </Field>
-            <Field label="GitHub URL (Optional)">
+            <Field label="GitHub">
               <Input
                 type="text"
                 value={profile.githubUrl || ''}
@@ -209,7 +196,7 @@ export function ProfilePage() {
                 placeholder="https://github.com/..."
               />
             </Field>
-            <Field label="Portfolio Website (Optional)">
+            <Field label="Portfolio">
               <Input
                 type="text"
                 value={profile.portfolioUrl || ''}
@@ -217,7 +204,7 @@ export function ProfilePage() {
                 placeholder="https://rajnishsystems.in"
               />
             </Field>
-            <Field label="Resume PDF (Optional)">
+            <Field label="Resume PDF">
               <div className="flex gap-2">
                 <Input
                   type="text"
@@ -251,8 +238,7 @@ export function ProfilePage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Application Form Answers</CardTitle>
-          <CardDescription>Default responses used automatically during ATS screening questions.</CardDescription>
+          <CardTitle>Application Form Defaults</CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Field label="Total Experience (Years)">
@@ -305,7 +291,7 @@ export function ProfilePage() {
               <option>No</option>
             </Select>
           </Field>
-          <Field label="Gender (Optional Disclosure)">
+          <Field label="Gender">
             <Select value={qa.gender || 'Decline to state'} onChange={(e) => setQa({ gender: e.target.value })}>
               <option>Decline to state</option>
               <option>Male</option>

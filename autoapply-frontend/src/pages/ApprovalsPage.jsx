@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Check, X, ExternalLink } from 'lucide-react';
 import { jobsApi } from '../api/client';
 import { Button } from '../components/ui/Button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
+import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { useToast } from '../components/ui/toastContext';
 
@@ -65,17 +65,12 @@ export function ApprovalsPage({ refreshAll }) {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Review Queue</h1>
-        <p className="text-xs text-zinc-400 mt-0.5">
-          Borderline matches or paused application forms waiting for confirmation.
-        </p>
-      </div>
+      <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Review Queue</h1>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <Card className="lg:col-span-6 overflow-hidden flex flex-col h-[580px]">
           <CardHeader className="border-b border-zinc-800/80 pb-3">
-            <CardTitle>Awaiting Review ({queue.length})</CardTitle>
+            <CardTitle>Pending ({queue.length})</CardTitle>
           </CardHeader>
           <div className="flex-1 overflow-y-auto">
             <table className="w-full text-left border-collapse">
@@ -90,7 +85,7 @@ export function ApprovalsPage({ refreshAll }) {
                 {queue.length === 0 ? (
                   <tr>
                     <td colSpan={3} className="py-12 text-center text-zinc-500 text-xs">
-                      No pending jobs waiting for review.
+                      No pending reviews
                     </td>
                   </tr>
                 ) : (
@@ -119,8 +114,7 @@ export function ApprovalsPage({ refreshAll }) {
 
         <Card className="lg:col-span-6 flex flex-col h-[580px]">
           <CardHeader className="border-b border-zinc-800/80 pb-3">
-            <CardTitle>{selected ? `${selected.title} · ${selected.company}` : 'Evaluation Preview'}</CardTitle>
-            <CardDescription>Inspect fit reasoning before approving browser submission.</CardDescription>
+            <CardTitle>{selected ? `${selected.title} · ${selected.company}` : 'Details'}</CardTitle>
           </CardHeader>
 
           <CardContent className="flex-1 min-h-0 flex flex-col pt-4 gap-4">
@@ -170,9 +164,7 @@ export function ApprovalsPage({ refreshAll }) {
                   )}
                 </>
               ) : (
-                <p className="text-xs text-zinc-500 py-6 text-center">
-                  Select an item on the left to inspect its AI fit analysis.
-                </p>
+                <p className="text-xs text-zinc-500 py-6 text-center">Select an item to preview</p>
               )}
             </div>
 

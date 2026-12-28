@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Save, ShieldCheck, Eye, EyeOff } from 'lucide-react';
 import { credentialsApi } from '../api/client';
 import { Button } from '../components/ui/Button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
+import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Field, Input } from '../components/ui/Input';
 import { Badge } from '../components/ui/Badge';
 import { useToast } from '../components/ui/toastContext';
@@ -109,7 +109,7 @@ export function CredentialsPage() {
           <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Accounts &amp; SMTP</h1>
           <p className="text-xs text-zinc-400 flex items-center gap-1.5 mt-0.5">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            Protected with AES-256-GCM encryption at rest.
+            Encrypted at rest
           </p>
         </div>
         <Button type="submit" loading={saving}>
@@ -120,8 +120,7 @@ export function CredentialsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Job Board Sessions</CardTitle>
-          <CardDescription>Optional portal credentials used when browser automation signs in.</CardDescription>
+          <CardTitle>Job Portals</CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Field label="Indeed Email / Username">
@@ -155,8 +154,7 @@ export function CredentialsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Outbound SMTP Mailer</CardTitle>
-          <CardDescription>Used for sending recruiter outreach pitches and direct resume emails.</CardDescription>
+          <CardTitle>SMTP Mail</CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Field label="SMTP Host">
