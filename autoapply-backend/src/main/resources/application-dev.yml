@@ -1,0 +1,10 @@
+logging:
+  level:
+    com.autoapply: DEBUG
+    org.springframework.ai: INFO
+    org.hibernate.SQL: WARN
+
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: update

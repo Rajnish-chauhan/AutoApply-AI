@@ -1,0 +1,120 @@
+spring:
+  application:
+    name: autoapply-job
+
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+
+  threads:
+    virtual:
+      enabled: true
+
+  # Primary PostgreSQL JPA Datasource (Candidate Profiles, Settings, Jobs, Approvals, Credentials)
+  datasource:
+    postgres:
+      url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:autoapply_core}
+      username: ${POSTGRES_USER:autoapply}
+      password: ${POSTGRES_PASSWORD:autoapply_secret}
+      driver-class-name: org.postgresql.Driver
+      hikari:
+        pool-name: AutoApplyPostgresPool
+        maximum-pool-size: 10
+
+    # Secondary MySQL JPA Datasource (Recruiter CRM, SMTP Outreach Ledger, Daily Analytics)
+    mysql:
+      url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DB:autoapply_outreach}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      username: ${MYSQL_USER:autoapply}
+      password: ${MYSQL_PASSWORD:autoapply_secret}
+      driver-class-name: com.mysql.cj.jdbc.Driver
+      hikari:
+        pool-name: AutoApplyMysqlPool
+        maximum-pool-size: 8
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+
+  # MongoDB Document Store (Parsed Resumes, Scraped JDs, AI Chat History, Operation Logs)
+  mongodb:
+    uri: ${MONGO_URI:mongodb://localhost:27017/autoapply_docs}
+
+  # Redis Cache, Safety Rate Limiter, URL Deduplication & Pub/Sub
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      repositories:
+        enabled: false
+
+  # Disable static provider auto-configs so DynamicAiClientFactory switches Ollama/Cloud live
+  autoconfigure:
+    exclude:
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiChatAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiResponsesChatAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiEmbeddingAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiImageAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiModerationAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiAudioSpeechAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiAudioTranscriptionAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiDecisionAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.chat.GoogleGenAiChatAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.decision.GoogleGenAiDecisionAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.decision.GoogleGenAiDecisionConnectionAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiEmbeddingConnectionAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiTextEmbeddingAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.image.GoogleGenAiImageAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.image.GoogleGenAiImageConnectionAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.transcription.GoogleGenAiTranscriptionAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.transcription.GoogleGenAiTranscriptionConnectionAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.tts.GoogleGenAiTextToSpeechAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.tts.GoogleGenAiTextToSpeechConnectionAutoConfiguration
+      - org.springframework.ai.model.anthropic.autoconfigure.AnthropicChatAutoConfiguration
+      - org.springframework.ai.model.deepseek.autoconfigure.DeepSeekChatAutoConfiguration
+      - org.springframework.ai.model.ollama.autoconfigure.OllamaApiAutoConfiguration
+      - org.springframework.ai.model.ollama.autoconfigure.OllamaChatAutoConfiguration
+      - org.springframework.ai.model.ollama.autoconfigure.OllamaDecisionAutoConfiguration
+      - org.springframework.ai.model.ollama.autoconfigure.OllamaEmbeddingAutoConfiguration
+      - org.springframework.ai.model.chat.client.autoconfigure.ChatClientAutoConfiguration
+
+  ai:
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://127.0.0.1:11434}
+      chat:
+        options:
+          model: ${OLLAMA_MODEL:qwen2.5:7b}
+
+  servlet:
+    multipart:
+      max-file-size: 15MB
+      max-request-size: 15MB
+
+server:
+  port: ${SERVER_PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+autoapply:
+  crypto:
+    secret: ${AUTOAPPLY_CRYPTO_SECRET:autoapply-default-dev-32byte-key!!}
+  storage:
+    resumes-dir: ${RESUMES_DIR:./tailored_resumes}
+    uploads-dir: ${UPLOADS_DIR:./uploads}
+    screenshots-dir: ${SCREENSHOTS_DIR:./screenshots}
+    browser-profile-dir: ${BROWSER_PROFILE_DIR:${user.home}/edge-debug-profile}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
