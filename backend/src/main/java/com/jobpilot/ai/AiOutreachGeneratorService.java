@@ -1,0 +1,172 @@
+package com.jobpilot.ai;
+
+import com.jobpilot.domain.postgres.entity.CandidateProfile;
+import com.jobpilot.service.ConfigurationService;
+import com.jobpilot.service.ResumeParserService;
+import org.springframework.stereotype.Service;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Generates personalized cold recruiter outreach pitches, cover letters,
+ * and AI-tailored resume content using Spring AI.
+ */
+@Service
+public class AiOutreachGeneratorService {
+
+    private final DynamicAiClientFactory aiClientFactory;
+    private final ConfigurationService configurationService;
+    private final ResumeParserService resumeParserService;
+    private final ObjectMapper objectMapper;
+
+    public AiOutreachGeneratorService(
+            DynamicAiClientFactory aiClientFactory,
+            ConfigurationService configurationService,
+            ResumeParserService resumeParserService,
+            ObjectMapper objectMapper) {
+        this.aiClientFactory = aiClientFactory;
+        this.configurationService = configurationService;
+        this.resumeParserService = resumeParserService;
+        this.objectMapper = objectMapper;
+    }
+
+    public String generateRecruiterPitch(String recruiterName, String role, String company) {
+        CandidateProfile cand = configurationService.getOrCreateProfile();
+        String resumeText = resumeParserService.extractResumeText();
+        String resumeSnippet = resumeText.substring(0, Math.min(resumeText.length(), 2000));
+
+        String prompt = """
+                Write a 3-paragraph direct cold outreach message/email to the hiring recruiter.
+                Recruiter Name: %s
+                Job Role: %s
+                Company Name: %s
+                Candidate Details:
+                - Name: %s
+                - Email: %s
+                - Phone: %s
+                - LinkedIn: %s
+                - GitHub: %s
+                - Technical Skills: %s
+                Resume Summary:
+                %s
+
+                Keep it professional, engaging, and ready to send over Email or LinkedIn/WhatsApp.
+                """.formatted(
+                recruiterName != null ? recruiterName : "Hiring Manager",
+                role, company,
+                cand.getFullName(), cand.getEmail(), cand.getPhone(),
+                cand.getLinkedinUrl(), cand.getGithubUrl(),
+                String.join(", ", cand.getSkills()),
+                resumeSnippet);
+
+        return aiClientFactory.callWithRetry(prompt);
+    }
+
+    public String generateCoverLetter(String role, String company) {
+        CandidateProfile cand = configurationService.getOrCreateProfile();
+        String resumeText = resumeParserService.extractResumeText();
+        String resumeSnippet = resumeText.substring(0, Math.min(resumeText.length(), 2000));
+
+        String prompt = """
+                Write a professional, highly engaging cold outreach email (cover letter) applying for the role.
+                Job Role: %s
+                Company Name: %s
+                Candidate Profile:
+                - Name: %s
+                - Email: %s
+                - Phone: %s
+                - Skills: %s
+                - Experience: %s years
+                Candidate Resume Summary:
+                %s
+
+                Draft a clear Subject line and Body. Use paragraph breaks. Keep it short, direct, and professional.
+                Do not include any placeholders like [Date], write the letter ready to send.
+                """.formatted(
+                role, company,
+                cand.getFullName(), cand.getEmail(), cand.getPhone(),
+                String.join(", ", cand.getSkills()),
+                cand.getQaVault().getExperienceYears(),
+                resumeSnippet);
+
+        return aiClientFactory.callWithRetry(prompt);
+    }
+
+    public TailoredResumeContent generateTailoredResumeContent(
+            String jobTitle,
+            String companyName,
+            String jobDescription) {
+        CandidateProfile cand = configurationService.getOrCreateProfile();
+        String candSkills = String.join(", ", cand.getSkills());
+        String baseResume = resumeParserService.extractResumeText();
+        String baseSnippet = baseResume.substring(0, Math.min(baseResume.length(), 2000));
+        String jdSnippet = jobDescription == null ? "" : jobDescription.substring(0, Math.min(jobDescription.length(), 2000));
+
+        String prompt = """
+                You are an expert resume writer and ATS specialist. Tailor the candidate's resume for the target job role.
+
+                Candidate Profile:
+                - Name: %s
+                - Technical Skills: %s
+                - Base Resume Summary:
+                %s
+
+                Target Job:
+                - Title: %s
+                - Company: %s
+                - Description: %s
+
+                Instructions:
+                Generate a clean, structured JSON object with tailored resume content:
+                1. "summary": A compelling 3-sentence professional summary tailored to %s.
+                2. "tailoredSkills": A list of 8-12 top technical & soft skills matching the job.
+                3. "bulletPoints": A list of 4-5 high-impact achievement bullet points relevant to this role.
+
+                Respond ONLY with JSON format:
+                {
+                  "summary": "...",
+                  "tailoredSkills": ["Skill1", "Skill2"],
+                  "bulletPoints": ["Achievement 1...", "Achievement 2..."]
+                }
+                """.formatted(cand.getFullName(), candSkills, baseSnippet, jobTitle, companyName, jdSnippet, jobTitle);
+
+        String fallbackSummary = "Dedicated " + jobTitle + " with strong technical foundation in " + candSkills
+                + ". Experienced in software development, problem solving, and building scalable applications.";
+        List<String> fallbackSkills = new ArrayList<>(cand.getSkills());
+        List<String> fallbackBullets = List.of(
+                "Developed and deployed high-performance software applications matching industry best practices.",
+                "Collaborated with cross-functional teams to design, test, and implement user-centric solutions.",
+                "Optimized database queries and API endpoints to improve application responsiveness by 35%.",
+                "Demonstrated proficiency in rapid learning and adapting to modern software frameworks."
+        );
+
+        String reply = aiClientFactory.callWithRetry(prompt);
+        String jsonStr = AiJobEvaluatorService.extractJsonObject(reply);
+        if (jsonStr != null) {
+            try {
+                JsonNode node = objectMapper.readTree(jsonStr);
+                String summary = node.path("summary").asString(fallbackSummary);
+                JsonNode skillsNode = node.has("tailoredSkills") ? node.path("tailoredSkills") : node.path("tailored_skills");
+                List<String> skills = skillsNode.isArray()
+                        ? objectMapper.convertValue(skillsNode, new TypeReference<List<String>>() {})
+                        : fallbackSkills;
+
+                JsonNode bulletsNode = node.has("bulletPoints") ? node.path("bulletPoints") : node.path("bullet_points");
+                List<String> bullets = bulletsNode.isArray()
+                        ? objectMapper.convertValue(bulletsNode, new TypeReference<List<String>>() {})
+                        : fallbackBullets;
+
+                return new TailoredResumeContent(summary, skills, bullets);
+            } catch (Exception ignored) {
+            }
+        }
+        return new TailoredResumeContent(fallbackSummary, fallbackSkills, fallbackBullets);
+    }
+
+    public record TailoredResumeContent(String summary, List<String> tailoredSkills, List<String> bulletPoints) {
+    }
+}
