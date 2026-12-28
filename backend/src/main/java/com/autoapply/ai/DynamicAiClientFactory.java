@@ -38,7 +38,7 @@ import java.util.Map;
 public class DynamicAiClientFactory {
 
     private static final int MAX_RETRIES = 1;
-    private static final Duration AI_READ_TIMEOUT = Duration.ofSeconds(180);
+    private static final Duration AI_READ_TIMEOUT = Duration.ofSeconds(45);
 
     private final ConfigurationService configurationService;
     private final BotLogService botLogService;

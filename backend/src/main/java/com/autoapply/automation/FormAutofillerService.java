@@ -86,14 +86,21 @@ public class FormAutofillerService {
             String summary) {
     }
 
+    private static final String MODAL_CONTAINER_SELECTOR =
+            "div.jobs-easy-apply-modal:visible, div[data-test-modal-id='easy-apply-modal']:visible, " +
+                    "div.artdeco-modal:visible, div[role='dialog']:visible";
+
     private static final String SUBMIT_BUTTON_SELECTOR =
-            "button:has-text('Submit application'), button:has-text('Submit your application'), " +
-                    "button:has-text('Submit'), button[aria-label='Submit application'], button:has-text('Send application')";
+            "button[aria-label='Submit application']:visible, button[data-easy-apply-submit-button]:visible, " +
+                    "button:visible:has-text('Submit application'), button:visible:has-text('Submit your application'), " +
+                    "button:visible:has-text('Save and Apply'), button:visible:has-text('Submit'), " +
+                    "input[type='submit']:visible, button:visible:has-text('Send application')";
 
     private static final String NEXT_BUTTON_SELECTOR =
-            "button:has-text('Next'), button:has-text('Continue'), " +
-                    "button:has-text('Review your application'), button:has-text('Review'), " +
-                    "button[aria-label='Continue to next step'], button[aria-label='Next']";
+            "button[aria-label='Continue to next step']:visible, button[aria-label='Review your application']:visible, " +
+                    "button[data-easy-apply-next-button]:visible, button:visible:has-text('Next'), " +
+                    "button:visible:has-text('Continue'), button:visible:has-text('Review your application'), " +
+                    "button:visible:has-text('Review')";
 
     public int autoFillForm(Page page, String jobTitle, String company, String jobUrl, String platform) {
         return autoFillFormWithOutcome(page, jobTitle, company, jobUrl, platform).doubtCount();
@@ -122,12 +129,13 @@ public class FormAutofillerService {
                     return new AutofillOutcome(false, true, filledCount, Math.max(doubtCount, 1), msg);
                 }
 
+                Locator scope = resolveFormScope(page);
+
                 // 1. Visible text inputs
-                List<Locator> textInputs = page.locator(
+                List<Locator> textInputs = queryInScope(page, scope,
                         "input[type='text']:visible, input[type='email']:visible, " +
                                 "input[type='tel']:visible, input[type='number']:visible, " +
-                                "input[type='url']:visible, input:not([type]):visible"
-                ).all();
+                                "input[type='url']:visible, input:not([type]):visible").all();
 
                 for (Locator field : textInputs) {
                     try {
@@ -163,7 +171,7 @@ public class FormAutofillerService {
                 }
 
                 // 2. Visible textareas
-                List<Locator> textareas = page.locator("textarea:visible").all();
+                List<Locator> textareas = queryInScope(page, scope, "textarea:visible").all();
                 for (Locator ta : textareas) {
                     try {
                         String current = ta.inputValue();
@@ -189,18 +197,27 @@ public class FormAutofillerService {
                 }
 
                 // 3. Visible selects
-                List<Locator> selects = page.locator("select:visible").all();
+                List<Locator> selects = queryInScope(page, scope, "select:visible").all();
                 for (Locator sel : selects) {
                     try {
                         String label = getFieldLabel(sel, page);
                         if (label.isBlank() || isNavigationSearchInput(sel, label)) {
                             continue;
                         }
+                        String currentSelVal = "";
+                        try {
+                            currentSelVal = sel.inputValue();
+                        } catch (Exception ignored) {
+                        }
+                        if (currentSelVal != null && !currentSelVal.isBlank() && !isPlaceholderOption(currentSelVal)) {
+                            continue;
+                        }
+
                         List<String> optionTexts = new ArrayList<>();
                         for (Locator opt : sel.locator("option").all()) {
                             String txt = opt.innerText();
                             String val = opt.getAttribute("value");
-                            if (val != null && !val.isBlank() && txt != null && !txt.isBlank()) {
+                            if (val != null && !val.isBlank() && txt != null && !txt.isBlank() && !isPlaceholderOption(txt)) {
                                 optionTexts.add(txt.trim());
                             }
                         }
@@ -251,7 +268,8 @@ public class FormAutofillerService {
                 }
 
                 // 4. Radio groups & checkboxes
-                List<Locator> radioGroups = page.locator("fieldset:visible, div[role='radiogroup']:visible, div[role='group']:visible").all();
+                List<Locator> radioGroups = queryInScope(page, scope,
+                        "fieldset:visible, div[role='radiogroup']:visible, div[role='group']:visible, fieldset, div[role='radiogroup']").all();
                 for (Locator group : radioGroups) {
                     try {
                         Locator legend = group.locator("legend, label, span[class*='label']");
@@ -287,7 +305,7 @@ public class FormAutofillerService {
                             for (int i = 0; i < optionLabels.size(); i++) {
                                 String lbl = optionLabels.get(i).toLowerCase();
                                 if (lbl.contains(vLower) || vLower.contains(lbl)) {
-                                    options.get(i).click();
+                                    selectRadioOrCheckbox(options.get(i));
                                     filledCount++;
                                     selected = true;
                                     break;
@@ -306,7 +324,7 @@ public class FormAutofillerService {
                             for (int i = 0; i < optionLabels.size(); i++) {
                                 String lbl = optionLabels.get(i).toLowerCase();
                                 if (lbl.contains(aLower) || aLower.contains(lbl)) {
-                                    options.get(i).click();
+                                    selectRadioOrCheckbox(options.get(i));
                                     filledCount++;
                                     selected = true;
                                     break;
@@ -326,7 +344,7 @@ public class FormAutofillerService {
                 if (resumePathStr != null && !resumePathStr.isBlank()) {
                     Path resumePath = Paths.get(resumePathStr);
                     if (Files.exists(resumePath)) {
-                        for (Locator fi : page.locator("input[type='file']:visible").all()) {
+                        for (Locator fi : queryInScope(page, scope, "input[type='file']").all()) {
                             try {
                                 fi.setInputFiles(resumePath);
                                 botLogService.info("AUTOFILL", "Uploaded resume: " + resumePath.getFileName());
@@ -338,8 +356,8 @@ public class FormAutofillerService {
                 }
 
                 // 6. Multi-step Next / Submit handling (never block for human input)
-                Locator submitBtn = page.locator(SUBMIT_BUTTON_SELECTOR);
-                Locator nextBtn = page.locator(NEXT_BUTTON_SELECTOR);
+                Locator submitBtn = queryInScope(page, scope, SUBMIT_BUTTON_SELECTOR);
+                Locator nextBtn = queryInScope(page, scope, NEXT_BUTTON_SELECTOR);
 
                 if (submitBtn.count() > 0) {
                     if (doubtCount > 0) {
@@ -350,6 +368,7 @@ public class FormAutofillerService {
 
                     botLogService.info("AUTOFILL", "All required fields ready! Submitting application...");
                     try {
+                        submitBtn.first().scrollIntoViewIfNeeded();
                         submitBtn.first().click();
                         PlaywrightBrowserManager.sleepSeconds(3);
                     } catch (Exception e) {
@@ -366,7 +385,8 @@ public class FormAutofillerService {
 
                     boolean submitGone = false;
                     try {
-                        submitGone = page.isClosed() || page.locator(SUBMIT_BUTTON_SELECTOR).count() == 0;
+                        Locator remaining = queryInScope(page, resolveFormScope(page), SUBMIT_BUTTON_SELECTOR);
+                        submitGone = page.isClosed() || remaining.count() == 0;
                     } catch (Exception ignored) {
                     }
 
@@ -386,6 +406,7 @@ public class FormAutofillerService {
                     }
                     botLogService.info("AUTOFILL", "Multi-step form: Clicking Next (step " + (step + 1) + ")...");
                     try {
+                        nextBtn.first().scrollIntoViewIfNeeded();
                         nextBtn.first().click();
                         PlaywrightBrowserManager.sleepSeconds(2);
                     } catch (Exception e) {
@@ -416,6 +437,49 @@ public class FormAutofillerService {
         }
     }
 
+    private Locator resolveFormScope(Page page) {
+        try {
+            Locator dialogs = page.locator(MODAL_CONTAINER_SELECTOR);
+            if (dialogs != null && dialogs.count() > 0) {
+                for (Locator d : dialogs.all()) {
+                    try {
+                        if (d.locator("input, select, textarea, button").count() > 0) {
+                            return d;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private Locator queryInScope(Page page, Locator scope, String selector) {
+        return scope != null ? scope.locator(selector) : page.locator(selector);
+    }
+
+    private void selectRadioOrCheckbox(Locator control) {
+        try {
+            control.scrollIntoViewIfNeeded();
+        } catch (Exception ignored) {
+        }
+        try {
+            control.check(new Locator.CheckOptions().setForce(true));
+        } catch (Exception e) {
+            control.click(new Locator.ClickOptions().setForce(true));
+        }
+    }
+
+    private boolean isPlaceholderOption(String text) {
+        String lower = text == null ? "" : text.trim().toLowerCase();
+        return lower.isBlank()
+                || lower.equals("select an option")
+                || lower.equals("select")
+                || lower.startsWith("-- select")
+                || lower.startsWith("choose ");
+    }
+
     static boolean isApplicationConfirmed(Page page) {
         if (page == null || page.isClosed()) {
             return false;
@@ -427,6 +491,7 @@ public class FormAutofillerService {
             }
             String lower = body.substring(0, Math.min(body.length(), 4000)).toLowerCase();
             return lower.contains("your application has been submitted")
+                    || lower.contains("your application was sent")
                     || lower.contains("application submitted")
                     || lower.contains("application sent")
                     || lower.contains("thank you for applying")

@@ -39,11 +39,16 @@ public class JobScraperService {
     }
 
     public List<ScrapedJobResult> fastScrapeJobs(String query, String location, int limit) {
+        return fastScrapeJobs(query, location, limit, 0);
+    }
+
+    public List<ScrapedJobResult> fastScrapeJobs(String query, String location, int limit, int startOffset) {
         String effectiveQuery = (query == null || query.isBlank()) ? "Software Engineer" : query.trim();
         String effectiveLocation = (location == null || location.isBlank()) ? "India" : location.trim();
         int maxResults = Math.max(1, Math.min(limit, 25));
+        int offset = Math.max(0, startOffset);
 
-        botLogService.info("SCRAPER", "Fast scraper: Searching '" + effectiveQuery + "' in '" + effectiveLocation + "'...");
+        botLogService.info("SCRAPER", "Fast scraper: Searching '" + effectiveQuery + "' in '" + effectiveLocation + "' (offset " + offset + ")...");
         List<ScrapedJobResult> results = new ArrayList<>();
 
         // 1. LinkedIn Public Guest Job Postings API via Jsoup
@@ -51,7 +56,7 @@ public class JobScraperService {
             String qEnc = URLEncoder.encode(effectiveQuery, StandardCharsets.UTF_8);
             String locEnc = URLEncoder.encode(effectiveLocation, StandardCharsets.UTF_8);
             String apiUrl = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords="
-                    + qEnc + "&location=" + locEnc + "&start=0";
+                    + qEnc + "&location=" + locEnc + "&start=" + offset;
 
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(apiUrl))
@@ -77,7 +82,7 @@ public class JobScraperService {
                         String title = titleEl.text().trim();
                         String company = companyEl != null ? companyEl.text().trim() : "Tech Company";
                         String rawHref = linkEl.attr("href").trim();
-                        String cleanUrl = rawHref.contains("?") ? rawHref.substring(0, rawHref.indexOf('?')) : rawHref;
+                        String cleanUrl = com.autoapply.service.JobApplicationService.canonicalizeUrl(rawHref);
                         String jobLoc = locEl != null ? locEl.text().trim() : effectiveLocation;
 
                         if (!title.isBlank() && !cleanUrl.isBlank()) {

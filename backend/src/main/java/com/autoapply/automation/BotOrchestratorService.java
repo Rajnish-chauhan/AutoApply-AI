@@ -312,7 +312,11 @@ public class BotOrchestratorService {
 
     private void processSingleApply(Page page, JobApplication job) {
         botLogService.info("APPLY", "APPLYING APPROVED JOB: " + job.getTitle() + " at " + job.getCompany());
-        browserManager.gotoWithRetry(page, job.getUrl(), 2);
+        String targetUrl = JobApplicationService.canonicalizeUrl(job.getUrl());
+        if (targetUrl.isBlank()) {
+            targetUrl = job.getUrl();
+        }
+        browserManager.gotoWithRetry(page, targetUrl, 2);
         PlaywrightBrowserManager.sleepSeconds(3);
 
         String platform = job.getPlatform();
@@ -334,11 +338,13 @@ public class BotOrchestratorService {
         }
 
         Locator applyBtn = page.locator(
-                "button#indeedApplyButton, #indeedApplyButton, [data-testid='indeedApplyButton'], " +
-                        "button:has-text('Apply now'), button:has-text('Apply with Indeed'), a:has-text('Apply now'), " +
-                        "a[href*='applystart'], button:has-text('Apply'), button#apply-button, " +
-                        "button.jobs-apply-button:has-text('Easy Apply'), button:has-text('Easy Apply')");
+                "button#indeedApplyButton:visible, #indeedApplyButton:visible, [data-testid='indeedApplyButton']:visible, " +
+                        "button:visible:has-text('Apply now'), button:visible:has-text('Apply with Indeed'), a:visible:has-text('Apply now'), " +
+                        "a[href*='applystart']:visible, button.jobs-apply-button:visible:has-text('Easy Apply'), " +
+                        "button[aria-label*='Easy Apply']:visible, button:visible:has-text('Easy Apply'), " +
+                        "button:visible:has-text('Apply'), button#apply-button:visible");
         if (applyBtn.count() > 0) {
+            applyBtn.first().scrollIntoViewIfNeeded();
             applyBtn.first().click();
             PlaywrightBrowserManager.sleepSeconds(3);
             FormAutofillerService.AutofillOutcome outcome = autofillerService.autoFillFormWithOutcome(

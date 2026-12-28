@@ -221,15 +221,20 @@ public class PlatformCrawlerService {
             Page descPage, BrowserContext context, String screenshotPath, String fallbackEmail) {
 
         Locator easyApplyBtn = descPage.locator(
-                "button.jobs-apply-button:has-text('Easy Apply'), button[aria-label*='Easy Apply'], " +
-                        "button:has-text('Easy Apply'), a[aria-label*='Easy Apply']");
-        Locator applyBtn = descPage.locator("button.jobs-apply-button, button:has-text('Apply'), a:has-text('Apply')");
+                "button.jobs-apply-button:visible:has-text('Easy Apply'), " +
+                        "button[data-live-test-job-apply-button]:visible, " +
+                        "button[aria-label*='Easy Apply']:visible, " +
+                        "button:visible:has-text('Easy Apply'), " +
+                        "a[aria-label*='Easy Apply']:visible");
+        Locator applyBtn = descPage.locator(
+                "button.jobs-apply-button:visible, button:visible:has-text('Apply'), a:visible:has-text('Apply')");
 
         if (easyApplyBtn.count() > 0) {
             botLogService.info("LINKEDIN", "MATCH FOUND (" + eval.score() + "%): " + title + " at " + company + ". Clicking Easy Apply...");
             return executePortalApplyFlow("LinkedIn", "linkedin.com", easyApplyBtn.first(), title, company, href, eval, descPage, context, screenshotPath, fallbackEmail);
         } else if (applyBtn.count() > 0) {
             try {
+                applyBtn.first().scrollIntoViewIfNeeded();
                 Page newTab = context.waitForPage(
                         new BrowserContext.WaitForPageOptions().setTimeout(4000),
                         () -> applyBtn.first().click()
@@ -267,6 +272,7 @@ public class PlatformCrawlerService {
         Page targetPage = descPage;
         Page openedPopup = null;
         try {
+            triggerButton.scrollIntoViewIfNeeded();
             try {
                 openedPopup = context.waitForPage(
                         new BrowserContext.WaitForPageOptions().setTimeout(3500),
@@ -608,9 +614,46 @@ public class PlatformCrawlerService {
             totalFound += cards.size();
             botLogService.info("LINKEDIN", "Found " + cards.size() + " listings.");
 
-            if (cards.isEmpty() && pageNum == 0) {
-                botLogService.info("LINKEDIN", "DOM cards unavailable on search page — loading LinkedIn guest job URLs into logged-in session...");
-                List<JobScraperService.ScrapedJobResult> guestJobs = jobScraperService.fastScrapeJobs(query, searchLoc, Math.min(Math.max(cap, 4), 10));
+            if (cards.isEmpty()) {
+                List<Locator> viewLinks = page.locator("main a[href*='/jobs/view/'], a[href*='/jobs/view/']").all();
+                if (!viewLinks.isEmpty()) {
+                    botLogService.info("LINKEDIN", "Found " + viewLinks.size() + " direct job links on search page.");
+                    java.util.Set<String> seenLinks = new java.util.HashSet<>();
+                    for (Locator link : viewLinks) {
+                        checkPause();
+                        if (!stateHolder.isBotRunning() || unseenProcessed >= cap) break;
+                        if (checkSafetyLimit()) {
+                            return new CrawlSliceResult(totalFound, unseenProcessed, false, true);
+                        }
+                        try {
+                            String rawHref = link.getAttribute("href");
+                            if (rawHref == null || rawHref.isBlank()) continue;
+                            if (rawHref.startsWith("/")) rawHref = "https://www.linkedin.com" + rawHref;
+                            String canonicalHref = JobApplicationService.canonicalizeUrl(rawHref);
+                            if (!seenLinks.add(canonicalHref)) continue;
+
+                            String title = link.innerText().trim().split("\\R")[0];
+                            if (title.isBlank()) title = "Software Role";
+                            if (jobApplicationService.isAlreadySeen(canonicalHref, title, null)) continue;
+
+                            totalFound++;
+                            unseenProcessed++;
+                            boolean humanGateHit = inspectAndEvaluateListing(
+                                    "LinkedIn", title, "LinkedIn Employer", canonicalHref,
+                                    ".jobs-description__content, .jobs-box__html-content, #job-details, .jobs-description, .show-more-less-html__markup, div[class*='description']",
+                                    context);
+                            if (humanGateHit) {
+                                return new CrawlSliceResult(totalFound, unseenProcessed, true, false);
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    continue;
+                }
+
+                botLogService.info("LINKEDIN", "DOM cards unavailable on search page (" + page.url() + ") — loading LinkedIn guest job URLs (offset " + (pageNum * 25) + ")...");
+                List<JobScraperService.ScrapedJobResult> guestJobs = jobScraperService.fastScrapeJobs(
+                        query, searchLoc, 25, pageNum * 25);
                 totalFound += guestJobs.size();
                 for (JobScraperService.ScrapedJobResult item : guestJobs) {
                     checkPause();
@@ -618,12 +661,13 @@ public class PlatformCrawlerService {
                     if (checkSafetyLimit()) {
                         return new CrawlSliceResult(totalFound, unseenProcessed, false, true);
                     }
-                    if (jobApplicationService.isAlreadySeen(item.url(), item.title(), item.company())) {
+                    String targetHref = JobApplicationService.canonicalizeUrl(item.url());
+                    if (jobApplicationService.isAlreadySeen(targetHref, item.title(), item.company())) {
                         continue;
                     }
                     unseenProcessed++;
                     boolean humanGateHit = inspectAndEvaluateListing(
-                            "LinkedIn", item.title(), item.company(), item.url(),
+                            "LinkedIn", item.title(), item.company(), targetHref,
                             ".jobs-description__content, .jobs-box__html-content, #job-details, .jobs-description, .show-more-less-html__markup, div[class*='description']",
                             context);
                     if (humanGateHit) {
@@ -651,18 +695,19 @@ public class PlatformCrawlerService {
                     String href = titleEl.first().getAttribute("href");
                     if (href == null || href.isBlank()) continue;
                     if (href.startsWith("/")) href = "https://www.linkedin.com" + href;
+                    String canonicalHref = JobApplicationService.canonicalizeUrl(href);
 
                     Locator compEl = card.locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle, .job-card-container__company-name, span[dir='ltr']");
                     String company = compEl.count() > 0 ? compEl.first().innerText().trim().split("\\R")[0] : "Unknown Company";
 
-                    if (jobApplicationService.isAlreadySeen(href, title, company)) {
+                    if (jobApplicationService.isAlreadySeen(canonicalHref, title, company)) {
                         botLogService.info("LINKEDIN", "Skipped duplicate listing: " + title + " at " + company);
                         continue;
                     }
                     unseenProcessed++;
 
                     boolean humanGateHit = inspectAndEvaluateListing(
-                            "LinkedIn", title, company, href,
+                            "LinkedIn", title, company, canonicalHref,
                             ".jobs-description__content, .jobs-box__html-content, #job-details, .jobs-description, div[class*='description']",
                             context);
                     if (humanGateHit) {
@@ -702,7 +747,12 @@ public class PlatformCrawlerService {
     private boolean navigateAndHydrateLinkedInSearch(Page page, String url) {
         try {
             browserManager.gotoWithRetry(page, url, 2);
-            PlaywrightBrowserManager.sleepSeconds(5);
+            try {
+                page.waitForSelector(
+                        "li[data-occludable-job-id], div[data-view-name='job-card'], div.job-card-container, a[href*='/jobs/view/']",
+                        new Page.WaitForSelectorOptions().setTimeout(6000));
+            } catch (Exception ignored) {
+            }
             for (int s = 1; s <= 3; s++) {
                 page.evaluate("(() => {"
                         + "const list = document.querySelector('.jobs-search-results-list, .scaffold-layout__list');"
@@ -719,8 +769,8 @@ public class PlatformCrawlerService {
 
     private List<Locator> locateLinkedInCards(Page page) {
         return page.locator(
-                "li[data-occludable-job-id], li.jobs-search-results__list-item, div.job-card-container, " +
-                        "li.scaffold-layout__list-item, div[data-job-id], div[data-entity-urn*='jobPosting']").all();
+                "div[data-view-name='job-card'], li[data-occludable-job-id], li.jobs-search-results__list-item, " +
+                        "div.job-card-container, li.scaffold-layout__list-item, div[data-job-id], div[data-entity-urn*='jobPosting']").all();
     }
 
     public CrawlSliceResult crawlWebSearchQuerySlice(BrowserContext context, String query, int sliceLimit) {
@@ -729,8 +779,13 @@ public class PlatformCrawlerService {
             return CrawlSliceResult.empty();
         }
         int cap = normalizeSliceCap(sliceLimit);
+        SearchSettings settings = configurationService.getOrCreateSettings();
+        boolean linkedInEnabled = settings.getTargetPlatforms() != null
+                && settings.getTargetPlatforms().stream().anyMatch(p -> "LinkedIn".equalsIgnoreCase(p));
+
         botLogService.info("WEBSCAN", "Scanning public web career pages for '" + query + "'...");
-        List<JobScraperService.ScrapedJobResult> scraped = jobScraperService.fastScrapeJobs(query, "India", Math.min(Math.max(cap, 5), 10));
+        List<JobScraperService.ScrapedJobResult> scraped = jobScraperService.fastScrapeJobs(
+                query, "India", Math.min(Math.max(cap, 5), 10), linkedInEnabled ? 50 : 0);
         int processed = 0;
 
         for (JobScraperService.ScrapedJobResult item : scraped) {
