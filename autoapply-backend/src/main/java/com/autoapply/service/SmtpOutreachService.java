@@ -31,6 +31,15 @@ public class SmtpOutreachService {
         this.botLogService = botLogService;
     }
 
+    public SmtpStatus getSmtpStatus() {
+        ConfigurationService.DecryptedCredential smtp = configurationService.getCredential(ConfigurationService.CRED_SMTP);
+        String host = smtp.host().isBlank() ? "smtp.gmail.com" : smtp.host();
+        int port = smtp.port() != null && smtp.port() > 0 ? smtp.port() : 587;
+        String senderEmail = smtp.username();
+        boolean configured = !senderEmail.isBlank() && !smtp.secret().isBlank();
+        return new SmtpStatus(configured, host, port, senderEmail);
+    }
+
     public OutreachEmailLog sendEmail(
             String toEmail,
             String company,
@@ -46,7 +55,7 @@ public class SmtpOutreachService {
         String password = smtp.secret();
 
         if (fromEmail.isBlank() || password.isBlank()) {
-            throw new IllegalStateException("SMTP credentials are not configured in Credentials settings.");
+            throw new IllegalStateException("SMTP credentials are not configured in Accounts & SMTP.");
         }
 
         String attachmentPath = (attachmentPathOverride != null && !attachmentPathOverride.isBlank())
@@ -110,5 +119,8 @@ public class SmtpOutreachService {
         } catch (Exception ignored) {
             return entry;
         }
+    }
+
+    public record SmtpStatus(boolean configured, String host, int port, String senderEmail) {
     }
 }

@@ -10,6 +10,7 @@ public record SendEmailRequest(
         @NotBlank String subject,
         @NotBlank String body,
         String attachmentPath,
-        Long suggestionId
+        Long suggestionId,
+        Long draftId
 ) {
 }

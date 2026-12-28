@@ -205,4 +205,40 @@ class AutoApplyContextAndApiIntegrationTest {
                 .andExpect(jsonPath("$.countryCode").value("+44"))
                 .andExpect(jsonPath("$.phone").value("7700900077"));
     }
+
+    @Test
+    void savesListsAndDeletesOutreachDraftsAndReportsSmtpStatus() throws Exception {
+        mockMvc.perform(get("/api/contacts/smtp-status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.port").isNumber());
+
+        String draftPayload = """
+                {
+                  "toEmail": "hr@acme.dev",
+                  "company": "Acme Corp",
+                  "role": "Java Architect",
+                  "subject": "Application for Java Architect",
+                  "body": "Hello Hiring Team, I am interested in the role."
+                }
+                """;
+
+        mockMvc.perform(post("/api/contacts/drafts")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(draftPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recipientEmail").value("hr@acme.dev"))
+                .andExpect(jsonPath("$.subject").value("Application for Java Architect"));
+
+        String listJson = mockMvc.perform(get("/api/contacts/drafts"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].company").value("Acme Corp"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        Long createdId = Long.valueOf(listJson.replaceAll(".*\"id\":(\\d+).*", "$1"));
+        mockMvc.perform(delete("/api/contacts/drafts/" + createdId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deleted").value(true));
+    }
 }

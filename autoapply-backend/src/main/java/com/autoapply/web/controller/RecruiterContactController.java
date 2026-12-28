@@ -1,13 +1,16 @@
 package com.autoapply.web.controller;
 
 import com.autoapply.ai.AiOutreachGeneratorService;
+import com.autoapply.domain.mysql.entity.OutreachDraft;
 import com.autoapply.domain.mysql.entity.OutreachEmailLog;
 import com.autoapply.domain.mysql.entity.RecruiterContact;
+import com.autoapply.domain.mysql.repository.OutreachDraftRepository;
 import com.autoapply.domain.mysql.repository.OutreachEmailLogRepository;
 import com.autoapply.domain.mysql.repository.RecruiterContactRepository;
 import com.autoapply.service.ContactExtractorService;
 import com.autoapply.service.JobApplicationService;
 import com.autoapply.service.SmtpOutreachService;
+import com.autoapply.web.dto.OutreachDraftRequest;
 import com.autoapply.web.dto.SendEmailRequest;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
@@ -22,6 +25,7 @@ public class RecruiterContactController {
 
     private final RecruiterContactRepository contactRepository;
     private final OutreachEmailLogRepository emailLogRepository;
+    private final OutreachDraftRepository draftRepository;
     private final ContactExtractorService contactExtractorService;
     private final AiOutreachGeneratorService outreachGeneratorService;
     private final SmtpOutreachService smtpOutreachService;
@@ -30,12 +34,14 @@ public class RecruiterContactController {
     public RecruiterContactController(
             RecruiterContactRepository contactRepository,
             OutreachEmailLogRepository emailLogRepository,
+            OutreachDraftRepository draftRepository,
             ContactExtractorService contactExtractorService,
             AiOutreachGeneratorService outreachGeneratorService,
             SmtpOutreachService smtpOutreachService,
             JobApplicationService jobApplicationService) {
         this.contactRepository = contactRepository;
         this.emailLogRepository = emailLogRepository;
+        this.draftRepository = draftRepository;
         this.contactExtractorService = contactExtractorService;
         this.outreachGeneratorService = outreachGeneratorService;
         this.smtpOutreachService = smtpOutreachService;
@@ -74,6 +80,36 @@ public class RecruiterContactController {
         return Map.of("pitch", pitch);
     }
 
+    @GetMapping("/smtp-status")
+    public SmtpOutreachService.SmtpStatus getSmtpStatus() {
+        return smtpOutreachService.getSmtpStatus();
+    }
+
+    @GetMapping("/drafts")
+    public List<OutreachDraft> listDrafts() {
+        return draftRepository.findAllByOrderByUpdatedAtDesc();
+    }
+
+    @PostMapping("/drafts")
+    public OutreachDraft saveDraft(@RequestBody OutreachDraftRequest request) {
+        OutreachDraft draft = resolveExistingDraft(request);
+        draft.setRecipientEmail(trimOrEmpty(request.toEmail()));
+        draft.setCompany(trimOrEmpty(request.company()));
+        draft.setRole(trimOrEmpty(request.role()));
+        draft.setSubject(trimOrEmpty(request.subject()));
+        draft.setBody(request.body() != null ? request.body() : "");
+        draft.setAttachmentPath(request.attachmentPath());
+        draft.setSuggestionId(request.suggestionId());
+        draft.setContactId(request.contactId());
+        return draftRepository.save(draft);
+    }
+
+    @DeleteMapping("/drafts/{id}")
+    public Map<String, Object> deleteDraft(@PathVariable Long id) {
+        draftRepository.deleteById(id);
+        return Map.of("deleted", true, "id", id);
+    }
+
     @PostMapping("/send-email")
     public OutreachEmailLog sendDirectEmail(@Valid @RequestBody SendEmailRequest request) {
         OutreachEmailLog logEntry = smtpOutreachService.sendEmail(
@@ -88,6 +124,11 @@ public class RecruiterContactController {
                     request.suggestionId(),
                     "Applied",
                     "Directly sent cover letter via SMTP Outreach Engine");
+            draftRepository.findFirstBySuggestionIdOrderByUpdatedAtDesc(request.suggestionId())
+                    .ifPresent(d -> draftRepository.deleteById(d.getId()));
+        }
+        if (request.draftId() != null && draftRepository.existsById(request.draftId())) {
+            draftRepository.deleteById(request.draftId());
         }
         return logEntry;
     }
@@ -95,6 +136,25 @@ public class RecruiterContactController {
     @GetMapping("/outreach-logs")
     public List<OutreachEmailLog> getOutreachLogs() {
         return emailLogRepository.findAllByOrderBySentAtDesc();
+    }
+
+    private OutreachDraft resolveExistingDraft(OutreachDraftRequest request) {
+        if (request.id() != null) {
+            return draftRepository.findById(request.id()).orElseGet(OutreachDraft::new);
+        }
+        if (request.suggestionId() != null) {
+            return draftRepository.findFirstBySuggestionIdOrderByUpdatedAtDesc(request.suggestionId())
+                    .orElseGet(OutreachDraft::new);
+        }
+        if (request.contactId() != null) {
+            return draftRepository.findFirstByContactIdOrderByUpdatedAtDesc(request.contactId())
+                    .orElseGet(OutreachDraft::new);
+        }
+        return new OutreachDraft();
+    }
+
+    private String trimOrEmpty(String value) {
+        return value != null ? value.trim() : "";
     }
 
     private boolean containsIgnoreCase(String value, String query) {
