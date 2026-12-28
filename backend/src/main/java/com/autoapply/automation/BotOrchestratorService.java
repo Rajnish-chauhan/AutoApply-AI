@@ -22,6 +22,9 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 @Service
 public class BotOrchestratorService {
 
+    private static final int SLICE_BATCH_SIZE = 4;
+    private static final int MAX_PLATFORM_PAGES = 3;
+
     private final ConcurrentLinkedQueue<JobApplication> approvedJobQueue = new ConcurrentLinkedQueue<>();
     private final BotStateHolder stateHolder;
     private final ConfigurationService configurationService;
@@ -100,50 +103,10 @@ public class BotOrchestratorService {
 
             stateHolder.setActiveBrowserContext(context);
             SearchSettings settings = configurationService.getOrCreateSettings();
-            List<String> targetPlatforms = settings.getTargetPlatforms();
-            Map<String, Page> platformPages = new LinkedHashMap<>();
-
-            if (targetPlatforms.contains("Indeed")) {
-                stateHolder.setCurrentStatus("Indeed Auth Check");
-                Page p = context.pages().isEmpty() ? context.newPage() : context.pages().getFirst();
-                browserManager.verifyIndeedAuth(p);
-                if (stateHolder.isBotRunning()) platformPages.put("Indeed", p);
-            }
-
-            if (targetPlatforms.contains("Naukri")) {
-                stateHolder.setCurrentStatus("Naukri Auth Check");
-                Page p = platformPages.isEmpty() && !context.pages().isEmpty() ? context.pages().getFirst() : context.newPage();
-                browserManager.verifyNaukriAuth(p);
-                if (stateHolder.isBotRunning()) platformPages.put("Naukri", p);
-            }
-
-            if (targetPlatforms.contains("LinkedIn")) {
-                stateHolder.setCurrentStatus("LinkedIn Auth Check");
-                Page p = platformPages.isEmpty() && !context.pages().isEmpty() ? context.pages().getFirst() : context.newPage();
-                browserManager.verifyLinkedInAuth(p);
-                if (stateHolder.isBotRunning()) platformPages.put("LinkedIn", p);
-            }
+            Map<String, Page> platformPages = preparePlatformPages(context, settings.getTargetPlatforms());
 
             if (stateHolder.isBotRunning()) {
-                stateHolder.setCurrentStatus("Applying (Playwright Safe Loop)");
-                botLogService.broadcastStatus(Map.of("running", true, "paused", false, "stopping", false, "status", "Applying (Playwright Safe Loop)"));
-
-                if (platformPages.containsKey("Indeed") && stateHolder.isBotRunning()) {
-                    drainApprovedJobsOnOwnerThread(context);
-                    crawlerService.runIndeedLoop(platformPages.get("Indeed"), context);
-                }
-                if (platformPages.containsKey("Naukri") && stateHolder.isBotRunning()) {
-                    drainApprovedJobsOnOwnerThread(context);
-                    crawlerService.runNaukriLoop(platformPages.get("Naukri"), context);
-                }
-                if (platformPages.containsKey("LinkedIn") && stateHolder.isBotRunning()) {
-                    drainApprovedJobsOnOwnerThread(context);
-                    crawlerService.runLinkedInLoop(platformPages.get("LinkedIn"), context);
-                }
-                if (stateHolder.isBotRunning()) {
-                    drainApprovedJobsOnOwnerThread(context);
-                    crawlerService.runInternetScannerLoop(context);
-                }
+                runRoundRobinCrawl(context, settings, platformPages);
                 drainApprovedJobsOnOwnerThread(context);
             }
         } catch (Exception e) {
@@ -162,6 +125,141 @@ public class BotOrchestratorService {
             stateHolder.setCurrentStatus("Idle");
             botLogService.info("BOT", "Job Bot Stopped.");
             botLogService.broadcastStatus(Map.of("running", false, "paused", false, "stopping", false, "status", "Idle"));
+        }
+    }
+
+    Map<String, Page> preparePlatformPages(BrowserContext context, List<String> targetPlatforms) {
+        Map<String, Page> readyPages = new LinkedHashMap<>();
+        if (targetPlatforms == null || targetPlatforms.isEmpty()) {
+            return readyPages;
+        }
+
+        List<String> portals = List.of("Indeed", "Naukri", "LinkedIn");
+        for (String portal : portals) {
+            if (!stateHolder.isBotRunning()) {
+                break;
+            }
+            if (targetPlatforms.stream().noneMatch(p -> p.equalsIgnoreCase(portal))) {
+                continue;
+            }
+
+            stateHolder.setCurrentStatus(portal + " Auth Check");
+            Page page = readyPages.isEmpty() && !context.pages().isEmpty()
+                    ? context.pages().getFirst()
+                    : context.newPage();
+
+            boolean authenticated = switch (portal) {
+                case "Indeed" -> browserManager.verifyIndeedAuth(page);
+                case "Naukri" -> browserManager.verifyNaukriAuth(page);
+                case "LinkedIn" -> browserManager.verifyLinkedInAuth(page);
+                default -> false;
+            };
+
+            if (authenticated && stateHolder.isBotRunning()) {
+                readyPages.put(portal, page);
+            } else {
+                botLogService.warn("AUTH", "Skipping " + portal + " for this run (manual sign-in/verification needed). Continuing...");
+                if (!readyPages.isEmpty() && page != null && !page.isClosed()) {
+                    try {
+                        page.close();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+        return readyPages;
+    }
+
+    void runRoundRobinCrawl(BrowserContext context, SearchSettings settings, Map<String, Page> platformPages) {
+        List<String> queries = settings.getQueries();
+        if (queries == null || queries.isEmpty()) {
+            botLogService.warn("BOT", "No search queries configured — nothing to crawl.");
+            return;
+        }
+
+        List<String> rotationPlatforms = new ArrayList<>(platformPages.keySet());
+        rotationPlatforms.add("Web Search");
+
+        if (platformPages.isEmpty()) {
+            botLogService.warn("BOT", "All configured job portals require sign-in or verification — running Web Search only.");
+        } else {
+            botLogService.info("BOT", "Round-robin rotation active across: " + String.join(" -> ", rotationPlatforms));
+        }
+
+        int maxJobs = (settings.getMaxJobsPerQuery() >= 9999 || settings.getMaxJobsPerQuery() <= 0)
+                ? Integer.MAX_VALUE
+                : settings.getMaxJobsPerQuery();
+
+        Set<String> blockedPlatforms = new HashSet<>();
+        Set<String> exhaustedKeys = new HashSet<>();
+        Map<String, Integer> processedCounts = new HashMap<>();
+
+        for (int pass = 0; pass < MAX_PLATFORM_PAGES && stateHolder.isBotRunning(); pass++) {
+            boolean anyProgress = false;
+
+            for (String query : queries) {
+                for (String platform : rotationPlatforms) {
+                    if (!stateHolder.isBotRunning()) {
+                        return;
+                    }
+                    if (blockedPlatforms.contains(platform)) {
+                        continue;
+                    }
+                    if (pass > 0 && "Web Search".equals(platform)) {
+                        continue;
+                    }
+
+                    String key = platform + "::" + query;
+                    if (exhaustedKeys.contains(key)) {
+                        continue;
+                    }
+
+                    int alreadyDone = processedCounts.getOrDefault(key, 0);
+                    int sliceCap = maxJobs == Integer.MAX_VALUE
+                            ? SLICE_BATCH_SIZE
+                            : Math.min(SLICE_BATCH_SIZE, maxJobs - alreadyDone);
+                    if (sliceCap <= 0) {
+                        exhaustedKeys.add(key);
+                        continue;
+                    }
+
+                    drainApprovedJobsOnOwnerThread(context);
+
+                    String statusLabel = "Scanning " + platform + " (" + query + ")";
+                    stateHolder.setCurrentStatus(statusLabel);
+                    botLogService.broadcastStatus(Map.of(
+                            "running", true,
+                            "paused", stateHolder.isBotPaused(),
+                            "stopping", false,
+                            "status", statusLabel));
+
+                    PlatformCrawlerService.CrawlSliceResult result = crawlerService.crawlPlatformQuerySlice(
+                            platform, platformPages.get(platform), context, query, pass, sliceCap);
+
+                    if (result.safetyLimitReached()) {
+                        return;
+                    }
+                    if (result.blockedByHumanGate()) {
+                        blockedPlatforms.add(platform);
+                        botLogService.warn("BOT", "Paused " + platform + " for remainder of cycle due to login/verification gate; continuing other platforms.");
+                        continue;
+                    }
+
+                    int updatedTotal = alreadyDone + result.unseenProcessed();
+                    processedCounts.put(key, updatedTotal);
+
+                    if (result.listingsFound() == 0 || result.unseenProcessed() == 0 || updatedTotal >= maxJobs) {
+                        exhaustedKeys.add(key);
+                    }
+                    if (result.unseenProcessed() > 0) {
+                        anyProgress = true;
+                    }
+                }
+            }
+
+            if (!anyProgress) {
+                break;
+            }
         }
     }
 
@@ -203,32 +301,39 @@ public class BotOrchestratorService {
         PlaywrightBrowserManager.sleepSeconds(3);
 
         String platform = job.getPlatform();
-        if ("Naukri".equalsIgnoreCase(platform)) {
-            if (page.locator("a#login_Layer").count() > 0 || page.url().contains("nlogin/login")) {
-                browserManager.verifyNaukriAuth(page);
-            }
-        } else if ("Indeed".equalsIgnoreCase(platform)) {
-            if (page.locator("a:has-text('Sign in')").count() > 0 || page.url().contains("secure.indeed.com")) {
-                browserManager.verifyIndeedAuth(page);
-            }
-        } else if ("LinkedIn".equalsIgnoreCase(platform)) {
-            if (!page.url().contains("feed") && page.locator("#username, #session_key").count() > 0) {
-                browserManager.verifyLinkedInAuth(page);
-            }
+        boolean authReady = true;
+        if ("Naukri".equalsIgnoreCase(platform) && PlaywrightBrowserManager.isPlatformSignedOut(page, "Naukri")) {
+            authReady = browserManager.verifyNaukriAuth(page);
+        } else if ("Indeed".equalsIgnoreCase(platform) && PlaywrightBrowserManager.isPlatformSignedOut(page, "Indeed")) {
+            authReady = browserManager.verifyIndeedAuth(page);
+        } else if ("LinkedIn".equalsIgnoreCase(platform) && PlaywrightBrowserManager.isPlatformSignedOut(page, "LinkedIn")) {
+            authReady = browserManager.verifyLinkedInAuth(page);
+        }
+
+        if (!authReady || PlaywrightBrowserManager.isHumanGatePresent(page)) {
+            botLogService.warn("APPLY", "Skipped approved job '" + job.getTitle() + "' — manual sign-in or verification required on " + platform + ".");
+            jobApplicationService.updateStatus(job.getId(), "Approval Needed", "Manual sign-in or verification required before applying");
+            return;
         }
 
         Locator applyBtn = page.locator(
-                "button:has-text('Apply now'), button:has-text('Apply with Indeed'), button:has-text('Apply'), " +
-                        "button#apply-button, button.jobs-apply-button:has-text('Easy Apply')");
+                "button#indeedApplyButton, #indeedApplyButton, [data-testid='indeedApplyButton'], " +
+                        "button:has-text('Apply now'), button:has-text('Apply with Indeed'), a:has-text('Apply now'), " +
+                        "a[href*='applystart'], button:has-text('Apply'), button#apply-button, " +
+                        "button.jobs-apply-button:has-text('Easy Apply')");
         if (applyBtn.count() > 0) {
             applyBtn.first().click();
             PlaywrightBrowserManager.sleepSeconds(3);
-            autofillerService.autoFillForm(page, job.getTitle(), job.getCompany(), job.getUrl(), platform);
-            jobApplicationService.updateStatus(job.getId(), "Applied", "Manual Approval Apply");
+            FormAutofillerService.AutofillOutcome outcome = autofillerService.autoFillFormWithOutcome(
+                    page, job.getTitle(), job.getCompany(), job.getUrl(), platform);
+            if (outcome.submitted()) {
+                jobApplicationService.updateStatus(job.getId(), "Applied", "Submitted cleanly from Approval Queue");
+            } else {
+                jobApplicationService.updateStatus(job.getId(), "Approval Needed", "Skipped automatic wait: " + outcome.summary());
+            }
         } else {
-            botLogService.warn("APPLY", "Apply button not found on page. Waiting 30s for manual apply...");
-            PlaywrightBrowserManager.sleepSeconds(30);
-            jobApplicationService.updateStatus(job.getId(), "Manual Approval Apply", "Opened tab for manual approval apply");
+            botLogService.warn("APPLY", "Apply button not found on page for '" + job.getTitle() + "' — skipped automatic wait.");
+            jobApplicationService.updateStatus(job.getId(), "Suggested", "Apply button not found automatically — open Career Link manually");
         }
     }
 }

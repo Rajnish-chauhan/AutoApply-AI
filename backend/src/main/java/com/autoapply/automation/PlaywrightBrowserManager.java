@@ -102,84 +102,69 @@ public class PlaywrightBrowserManager {
         }
     }
 
-    public void verifyIndeedAuth(Page page) {
+    public boolean verifyIndeedAuth(Page page) {
         try {
             botLogService.info("AUTH", "Checking Indeed login status...");
             gotoWithRetry(page, "https://in.indeed.com/", 2);
             sleepSeconds(3);
 
-            Locator signinBtn = page.locator("a:has-text('Sign in')");
-            if (signinBtn.count() > 0) {
-                botLogService.warn("AUTH", "ACTION REQUIRED: Please sign in to Indeed in the browser window.");
-                while (stateHolder.isBotRunning() && !page.isClosed()) {
-                    if (page.url().contains("secure.indeed.com") || page.locator("a:has-text('Sign in')").count() > 0) {
-                        sleepWhileRunning(2);
-                        continue;
-                    }
-                    break;
-                }
-                if (stateHolder.isBotRunning()) {
-                    botLogService.info("AUTH", "Indeed login detected! Continuing...");
-                }
-            } else {
-                botLogService.info("AUTH", "Already logged in to Indeed.");
+            if (hasHumanVerificationGate(page) || isPlatformSignedOut(page, "Indeed")) {
+                botLogService.warn("AUTH", "Indeed requires manual sign-in or verification — skipping Indeed and continuing with other platforms.");
+                return false;
             }
+            botLogService.info("AUTH", "Already logged in to Indeed.");
+            return true;
         } catch (Exception e) {
-            botLogService.warn("AUTH", "Indeed auth verification failed: " + e.getMessage());
+            botLogService.warn("AUTH", "Indeed auth verification failed (" + e.getMessage() + ") — skipping Indeed.");
+            return false;
         }
     }
 
-    public void verifyNaukriAuth(Page page) {
+    public boolean verifyNaukriAuth(Page page) {
         try {
             botLogService.info("AUTH", "Checking Naukri login status...");
             gotoWithRetry(page, "https://www.naukri.com/", 2);
             sleepSeconds(3);
 
-            Locator loginBtn = page.locator("a#login_Layer");
-            if (loginBtn.count() > 0) {
+            if (isPlatformSignedOut(page, "Naukri") && !hasHumanVerificationGate(page)) {
                 ConfigurationService.DecryptedCredential cred = configurationService.getCredential(ConfigurationService.CRED_NAUKRI);
                 if (!cred.username().isBlank() && !cred.secret().isBlank()) {
                     botLogService.info("AUTH", "Attempting automatic login to Naukri...");
                     try {
-                        loginBtn.click();
-                        sleepSeconds(2);
-                        page.locator("input[placeholder='Enter your active Email ID / Username']").fill(cred.username());
-                        page.locator("input[placeholder='Enter your password']").fill(cred.secret());
-                        page.locator("button[type='submit']").click();
-                        sleepSeconds(5);
+                        Locator loginBtn = page.locator("a#login_Layer");
+                        if (loginBtn != null && loginBtn.count() > 0) {
+                            loginBtn.first().click();
+                            sleepSeconds(2);
+                            page.locator("input[placeholder='Enter your active Email ID / Username']").fill(cred.username());
+                            page.locator("input[placeholder='Enter your password']").fill(cred.secret());
+                            page.locator("button[type='submit']").click();
+                            sleepSeconds(5);
+                        }
                     } catch (Exception e) {
                         botLogService.warn("AUTH", "Naukri auto-login failed: " + e.getMessage());
                     }
                 }
-
-                if (page.locator("a#login_Layer").count() > 0) {
-                    botLogService.warn("AUTH", "ACTION REQUIRED: Please log in to Naukri in the browser window.");
-                    while (stateHolder.isBotRunning() && !page.isClosed()) {
-                        if (page.url().contains("nlogin/login") || page.locator("a#login_Layer").count() > 0) {
-                            sleepWhileRunning(2);
-                            continue;
-                        }
-                        break;
-                    }
-                    if (stateHolder.isBotRunning()) {
-                        botLogService.info("AUTH", "Naukri login detected! Continuing...");
-                    }
-                }
-            } else {
-                botLogService.info("AUTH", "Already logged in to Naukri.");
             }
+
+            if (hasHumanVerificationGate(page) || isPlatformSignedOut(page, "Naukri")) {
+                botLogService.warn("AUTH", "Naukri requires manual sign-in or verification — skipping Naukri and continuing with other platforms.");
+                return false;
+            }
+            botLogService.info("AUTH", "Already logged in to Naukri.");
+            return true;
         } catch (Exception e) {
-            botLogService.warn("AUTH", "Naukri auth verification failed: " + e.getMessage());
+            botLogService.warn("AUTH", "Naukri auth verification failed (" + e.getMessage() + ") — skipping Naukri.");
+            return false;
         }
     }
 
-    public void verifyLinkedInAuth(Page page) {
+    public boolean verifyLinkedInAuth(Page page) {
         try {
             botLogService.info("AUTH", "Checking LinkedIn login status...");
             gotoWithRetry(page, "https://www.linkedin.com/feed/", 2);
             sleepSeconds(3);
 
-            if (!page.url().contains("feed")) {
+            if (isPlatformSignedOut(page, "LinkedIn") && !hasHumanVerificationGate(page)) {
                 ConfigurationService.DecryptedCredential cred = configurationService.getCredential(ConfigurationService.CRED_LINKEDIN);
                 if (!cred.username().isBlank() && !cred.secret().isBlank()) {
                     botLogService.info("AUTH", "Attempting automatic login to LinkedIn...");
@@ -187,16 +172,16 @@ public class PlaywrightBrowserManager {
                         gotoWithRetry(page, "https://www.linkedin.com/login", 2);
                         sleepSeconds(2);
 
-                        Locator userInput = page.locator("#username").count() > 0
+                        Locator userInput = hasAnyLocator(page, "#username")
                                 ? page.locator("#username")
                                 : page.locator("#session_key");
-                        Locator passInput = page.locator("#password").count() > 0
+                        Locator passInput = hasAnyLocator(page, "#password")
                                 ? page.locator("#password")
                                 : page.locator("#session_password");
 
-                        if (userInput.count() > 0 && passInput.count() > 0) {
-                            userInput.fill(cred.username());
-                            passInput.fill(cred.secret());
+                        if (userInput != null && passInput != null && userInput.count() > 0 && passInput.count() > 0) {
+                            userInput.first().fill(cred.username());
+                            passInput.first().fill(cred.secret());
                             page.locator("button[type='submit'], button:has-text('Sign in')").first().click();
                             sleepSeconds(5);
                         }
@@ -204,25 +189,100 @@ public class PlaywrightBrowserManager {
                         botLogService.warn("AUTH", "LinkedIn auto-login failed: " + e.getMessage());
                     }
                 }
-
-                if (!page.url().contains("feed")) {
-                    botLogService.warn("AUTH", "ACTION REQUIRED: Please log in to LinkedIn in the browser window.");
-                    while (stateHolder.isBotRunning() && !page.isClosed()) {
-                        if (!page.url().contains("feed")) {
-                            sleepWhileRunning(2);
-                        } else {
-                            break;
-                        }
-                    }
-                    if (stateHolder.isBotRunning()) {
-                        botLogService.info("AUTH", "LinkedIn login detected! Continuing...");
-                    }
-                }
-            } else {
-                botLogService.info("AUTH", "Already logged in to LinkedIn.");
             }
+
+            if (hasHumanVerificationGate(page) || isPlatformSignedOut(page, "LinkedIn")) {
+                botLogService.warn("AUTH", "LinkedIn requires manual sign-in or verification — skipping LinkedIn and continuing with other platforms.");
+                return false;
+            }
+            botLogService.info("AUTH", "Already logged in to LinkedIn.");
+            return true;
         } catch (Exception e) {
-            botLogService.warn("AUTH", "LinkedIn auth verification failed: " + e.getMessage());
+            botLogService.warn("AUTH", "LinkedIn auth verification failed (" + e.getMessage() + ") — skipping LinkedIn.");
+            return false;
+        }
+    }
+
+    public boolean hasHumanVerificationGate(Page page) {
+        return isHumanGatePresent(page);
+    }
+
+    public static boolean isHumanGatePresent(Page page) {
+        if (page == null || page.isClosed()) {
+            return false;
+        }
+        String url = safeUrl(page);
+        if (url.contains("checkpoint")
+                || url.contains("challenge")
+                || url.contains("/captcha")
+                || url.contains("authwall")
+                || url.contains("/uas/login")
+                || url.contains("secure.indeed.com/auth")
+                || url.contains("/account/login")) {
+            return true;
+        }
+        if (hasAnyLocator(page,
+                "iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], "
+                        + "iframe[src*='arkoselabs'], #challenge-running, [data-testid*='captcha']")) {
+            return true;
+        }
+        try {
+            String body = page.innerText("body");
+            if (body != null) {
+                String sample = body.substring(0, Math.min(body.length(), 2500)).toLowerCase();
+                return sample.contains("verify you are human")
+                        || sample.contains("security verification")
+                        || sample.contains("complete the security check")
+                        || sample.contains("additional verification required")
+                        || sample.contains("enter verification code")
+                        || sample.contains("enter otp")
+                        || sample.contains("two-step verification")
+                        || sample.contains("unusual traffic");
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    public static boolean isPlatformSignedOut(Page page, String platform) {
+        if (page == null || page.isClosed() || platform == null) {
+            return false;
+        }
+        String url = safeUrl(page);
+        if ("Indeed".equalsIgnoreCase(platform)) {
+            return url.contains("secure.indeed.com")
+                    || url.contains("/account/login")
+                    || hasAnyLocator(page, "a:has-text('Sign in'), button:has-text('Sign in')");
+        }
+        if ("Naukri".equalsIgnoreCase(platform)) {
+            return url.contains("nlogin/login")
+                    || hasAnyLocator(page, "a#login_Layer");
+        }
+        if ("LinkedIn".equalsIgnoreCase(platform)) {
+            return url.contains("/login")
+                    || url.contains("/checkpoint")
+                    || url.contains("authwall")
+                    || hasAnyLocator(page, "#username, #session_key")
+                    || (!url.contains("/feed") && !url.contains("/jobs"));
+        }
+        return false;
+    }
+
+    private static boolean hasAnyLocator(Page page, String selector) {
+        try {
+            Locator loc = page.locator(selector);
+            return loc != null && loc.count() > 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static String safeUrl(Page page) {
+        try {
+            String url = page.url();
+            return url != null ? url.toLowerCase() : "";
+        } catch (Exception e) {
+            return "";
         }
     }
 

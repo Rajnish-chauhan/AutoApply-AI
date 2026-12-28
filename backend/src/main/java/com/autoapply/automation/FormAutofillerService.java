@@ -78,15 +78,50 @@ public class FormAutofillerService {
         this.botLogService = botLogService;
     }
 
+    public record AutofillOutcome(
+            boolean submitted,
+            boolean humanInterventionRequired,
+            int filledCount,
+            int doubtCount,
+            String summary) {
+    }
+
+    private static final String SUBMIT_BUTTON_SELECTOR =
+            "button:has-text('Submit application'), button:has-text('Submit your application'), " +
+                    "button:has-text('Submit'), button[aria-label='Submit application'], button:has-text('Send application')";
+
+    private static final String NEXT_BUTTON_SELECTOR =
+            "button:has-text('Next'), button:has-text('Continue'), " +
+                    "button:has-text('Review your application'), button:has-text('Review'), " +
+                    "button[aria-label='Continue to next step'], button[aria-label='Next']";
+
     public int autoFillForm(Page page, String jobTitle, String company, String jobUrl, String platform) {
+        return autoFillFormWithOutcome(page, jobTitle, company, jobUrl, platform).doubtCount();
+    }
+
+    public AutofillOutcome autoFillFormWithOutcome(Page page, String jobTitle, String company, String jobUrl, String platform) {
         botLogService.info("AUTOFILL", "Smart Auto-Filler: Scanning form fields...");
         CandidateProfile profile = configurationService.getOrCreateProfile();
         int filledCount = 0;
         int doubtCount = 0;
-        int maxSteps = 5;
+        int maxSteps = 6;
 
         try {
+            if (page == null || page.isClosed()) {
+                return new AutofillOutcome(false, false, filledCount, doubtCount, "Form tab closed");
+            }
+
             for (int step = 0; step < maxSteps; step++) {
+                if (page.isClosed()) {
+                    return new AutofillOutcome(false, false, filledCount, doubtCount, "Form tab closed");
+                }
+                if (PlaywrightBrowserManager.isHumanGatePresent(page)
+                        || PlaywrightBrowserManager.isPlatformSignedOut(page, platform)) {
+                    String msg = platform + " requested sign-in or human verification during application.";
+                    addHumanInterventionDoubt(msg, jobTitle, company, jobUrl, platform);
+                    return new AutofillOutcome(false, true, filledCount, Math.max(doubtCount, 1), msg);
+                }
+
                 // 1. Visible text inputs
                 List<Locator> textInputs = page.locator(
                         "input[type='text']:visible, input[type='email']:visible, " +
@@ -101,7 +136,7 @@ public class FormAutofillerService {
                             continue;
                         }
                         String label = getFieldLabel(field, page);
-                        if (label.isBlank()) {
+                        if (label.isBlank() || isNavigationSearchInput(field, label)) {
                             continue;
                         }
 
@@ -158,7 +193,7 @@ public class FormAutofillerService {
                 for (Locator sel : selects) {
                     try {
                         String label = getFieldLabel(sel, page);
-                        if (label.isBlank()) {
+                        if (label.isBlank() || isNavigationSearchInput(sel, label)) {
                             continue;
                         }
                         List<String> optionTexts = new ArrayList<>();
@@ -173,6 +208,7 @@ public class FormAutofillerService {
                             continue;
                         }
 
+                        boolean matched = false;
                         Optional<String> vaultAnswer = matchVault(label, profile);
                         if (vaultAnswer.isPresent()) {
                             String vLower = vaultAnswer.get().toLowerCase();
@@ -181,10 +217,13 @@ public class FormAutofillerService {
                                     sel.selectOption(new SelectOption().setLabel(optText));
                                     botLogService.info("AUTOFILL", "Auto-selected '" + optText + "' for '" + label + "'");
                                     filledCount++;
+                                    matched = true;
                                     break;
                                 }
                             }
-                            continue;
+                            if (matched) {
+                                continue;
+                            }
                         }
 
                         String optionsCsv = String.join(", ", optionTexts.subList(0, Math.min(optionTexts.size(), 15)));
@@ -198,9 +237,14 @@ public class FormAutofillerService {
                                     sel.selectOption(new SelectOption().setLabel(optText));
                                     botLogService.info("AUTOFILL", "AI-selected '" + optText + "' for '" + label + "'");
                                     filledCount++;
+                                    matched = true;
                                     break;
                                 }
                             }
+                        }
+                        if (!matched && isRequiredField(sel, label)) {
+                            addFormDoubt(label, jobTitle, company, jobUrl, platform);
+                            doubtCount++;
                         }
                     } catch (Exception ignored) {
                     }
@@ -236,6 +280,7 @@ public class FormAutofillerService {
                             optionLabels.add(optLabel.isBlank() ? "Unknown" : optLabel);
                         }
 
+                        boolean selected = false;
                         Optional<String> vaultAnswer = matchVault(question, profile);
                         if (vaultAnswer.isPresent()) {
                             String vLower = vaultAnswer.get().toLowerCase();
@@ -244,10 +289,13 @@ public class FormAutofillerService {
                                 if (lbl.contains(vLower) || vLower.contains(lbl)) {
                                     options.get(i).click();
                                     filledCount++;
+                                    selected = true;
                                     break;
                                 }
                             }
-                            continue;
+                            if (selected) {
+                                continue;
+                            }
                         }
 
                         String joinedLabels = String.join(", ", optionLabels.subList(0, Math.min(optionLabels.size(), 10)));
@@ -260,9 +308,14 @@ public class FormAutofillerService {
                                 if (lbl.contains(aLower) || aLower.contains(lbl)) {
                                     options.get(i).click();
                                     filledCount++;
+                                    selected = true;
                                     break;
                                 }
                             }
+                        }
+                        if (!selected && isRequiredField(group, question)) {
+                            addFormDoubt(question, jobTitle, company, jobUrl, platform);
+                            doubtCount++;
                         }
                     } catch (Exception ignored) {
                     }
@@ -284,44 +337,152 @@ public class FormAutofillerService {
                     }
                 }
 
-                // 6. Multi-step Next / Submit handling
-                Locator submitBtn = page.locator(
-                        "button:has-text('Submit application'), button:has-text('Submit'), " +
-                                "button[aria-label='Submit application'], button:has-text('Send application')");
-                Locator nextBtn = page.locator(
-                        "button:has-text('Next'), button:has-text('Continue'), " +
-                                "button[aria-label='Continue to next step'], button[aria-label='Next']");
+                // 6. Multi-step Next / Submit handling (never block for human input)
+                Locator submitBtn = page.locator(SUBMIT_BUTTON_SELECTOR);
+                Locator nextBtn = page.locator(NEXT_BUTTON_SELECTOR);
 
                 if (submitBtn.count() > 0) {
-                    if (doubtCount == 0) {
-                        botLogService.info("AUTOFILL", "All fields answered! Submitting application...");
-                        try {
-                            submitBtn.first().click();
-                            PlaywrightBrowserManager.sleepSeconds(3);
-                        } catch (Exception e) {
-                            botLogService.warn("AUTOFILL", "Submit click notice: " + e.getMessage());
-                        }
-                    } else {
-                        botLogService.warn("AUTOFILL", doubtCount + " question(s) need manual input in browser or Doubt Queue.");
+                    if (doubtCount > 0) {
+                        botLogService.warn("AUTOFILL", doubtCount + " question(s) need manual input — skipping wait and queueing in Approvals.");
+                        return new AutofillOutcome(false, true, filledCount, doubtCount,
+                                doubtCount + " unanswered form question(s) require human input");
                     }
-                    break;
+
+                    botLogService.info("AUTOFILL", "All required fields ready! Submitting application...");
+                    try {
+                        submitBtn.first().click();
+                        PlaywrightBrowserManager.sleepSeconds(3);
+                    } catch (Exception e) {
+                        botLogService.warn("AUTOFILL", "Submit click failed: " + e.getMessage());
+                        addHumanInterventionDoubt("Automatic submit click failed: " + e.getMessage(), jobTitle, company, jobUrl, platform);
+                        return new AutofillOutcome(false, true, filledCount, 1, "Submit button could not be triggered automatically");
+                    }
+
+                    if (PlaywrightBrowserManager.isHumanGatePresent(page)) {
+                        String msg = "Human verification gate appeared after clicking Submit.";
+                        addHumanInterventionDoubt(msg, jobTitle, company, jobUrl, platform);
+                        return new AutofillOutcome(false, true, filledCount, 1, msg);
+                    }
+
+                    boolean submitGone = false;
+                    try {
+                        submitGone = page.isClosed() || page.locator(SUBMIT_BUTTON_SELECTOR).count() == 0;
+                    } catch (Exception ignored) {
+                    }
+
+                    if (submitGone || isApplicationConfirmed(page)) {
+                        botLogService.info("AUTOFILL", "Smart Auto-Filler submitted: " + filledCount + " filled, 0 doubts.");
+                        return new AutofillOutcome(true, false, filledCount, 0, "Submitted automatically");
+                    }
+
+                    String msg = "Application form remained unsubmitted after clicking Submit (validation or confirmation needed).";
+                    addHumanInterventionDoubt(msg, jobTitle, company, jobUrl, platform);
+                    return new AutofillOutcome(false, true, filledCount, 1, msg);
                 } else if (nextBtn.count() > 0) {
+                    if (doubtCount > 0) {
+                        botLogService.warn("AUTOFILL", doubtCount + " question(s) need manual input before advancing — queueing and moving on.");
+                        return new AutofillOutcome(false, true, filledCount, doubtCount,
+                                doubtCount + " unanswered question(s) before Next step");
+                    }
                     botLogService.info("AUTOFILL", "Multi-step form: Clicking Next (step " + (step + 1) + ")...");
                     try {
                         nextBtn.first().click();
                         PlaywrightBrowserManager.sleepSeconds(2);
                     } catch (Exception e) {
-                        break;
+                        String msg = "Could not advance multi-step form automatically.";
+                        addHumanInterventionDoubt(msg, jobTitle, company, jobUrl, platform);
+                        return new AutofillOutcome(false, true, filledCount, 1, msg);
                     }
                 } else {
-                    break;
+                    if (isApplicationConfirmed(page)) {
+                        botLogService.info("AUTOFILL", "One-click or instant confirmation detected (" + filledCount + " filled).");
+                        return new AutofillOutcome(true, false, filledCount, 0, "Application submitted cleanly");
+                    }
+                    String msg = "No Submit or Next control detected — form requires manual completion.";
+                    addHumanInterventionDoubt(msg, jobTitle, company, jobUrl, platform);
+                    return new AutofillOutcome(false, true, filledCount, Math.max(doubtCount, 1), msg);
                 }
             }
-            botLogService.info("AUTOFILL", "Smart Auto-Filler complete: " + filledCount + " filled, " + doubtCount + " doubts.");
+
+            if (isApplicationConfirmed(page)) {
+                return new AutofillOutcome(true, false, filledCount, 0, "Application submitted cleanly");
+            }
+            String maxStepMsg = "Multi-step form exceeded " + maxSteps + " steps without reaching Submit confirmation.";
+            addHumanInterventionDoubt(maxStepMsg, jobTitle, company, jobUrl, platform);
+            return new AutofillOutcome(false, true, filledCount, Math.max(doubtCount, 1), maxStepMsg);
         } catch (Exception e) {
             botLogService.error("AUTOFILL", "Critical error during form auto-fill: " + e.getMessage());
+            return new AutofillOutcome(false, true, filledCount, Math.max(doubtCount, 1), "Autofill exception: " + e.getMessage());
         }
-        return doubtCount;
+    }
+
+    static boolean isApplicationConfirmed(Page page) {
+        if (page == null || page.isClosed()) {
+            return false;
+        }
+        try {
+            String body = page.innerText("body");
+            if (body == null || body.isBlank()) {
+                return false;
+            }
+            String lower = body.substring(0, Math.min(body.length(), 4000)).toLowerCase();
+            return lower.contains("your application has been submitted")
+                    || lower.contains("application submitted")
+                    || lower.contains("application sent")
+                    || lower.contains("thank you for applying")
+                    || lower.contains("thanks for applying")
+                    || lower.contains("successfully applied")
+                    || lower.contains("you have applied")
+                    || lower.contains("you've applied");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean isNavigationSearchInput(Locator field, String label) {
+        String lowerLabel = label.toLowerCase();
+        try {
+            String id = field.getAttribute("id");
+            String type = field.getAttribute("type");
+            if ("search".equalsIgnoreCase(type)) {
+                return true;
+            }
+            if (id != null) {
+                String lowerId = id.toLowerCase();
+                if (lowerId.contains("text-input-what")
+                        || lowerId.contains("text-input-where")
+                        || lowerId.contains("qsb-keyword")
+                        || lowerId.contains("qsb-location")
+                        || lowerId.contains("global-nav-typeahead")) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return lowerLabel.equals("search") || lowerLabel.startsWith("search jobs");
+    }
+
+    private boolean isRequiredField(Locator field, String label) {
+        if (label != null && label.contains("*")) {
+            return true;
+        }
+        try {
+            return field.getAttribute("required") != null
+                    || "true".equalsIgnoreCase(field.getAttribute("aria-required"));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void addHumanInterventionDoubt(String summary, String jobTitle, String company, String jobUrl, String platform) {
+        String desc = "Skipped automatic waiting for '" + jobTitle + "' at '" + company + "' (" + platform + ").\n\nReason: "
+                + summary + "\n\nYou can review and submit manually from Approvals when ready.";
+        jobApplicationService.saveOrUpdate(
+                jobUrl, jobTitle, company, platform,
+                "Approval Needed", desc,
+                null, "HUMAN INTERVENTION: " + summary, "manual_intervention", null
+        );
+        botLogService.warn("DOUBT", "SKIPPED FOR HUMAN REVIEW: " + jobTitle + " at " + company + " — " + summary);
     }
 
     public Optional<String> matchVault(String labelText, CandidateProfile profile) {
