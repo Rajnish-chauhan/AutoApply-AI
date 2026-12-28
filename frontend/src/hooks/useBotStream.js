@@ -1,0 +1,70 @@
+import { useCallback, useEffect, useState } from 'react';
+import { dashboardApi } from '../api/client';
+
+const DEFAULT_METRICS = {
+  applied: 0,
+  skipped: 0,
+  suggested: 0,
+  approvalNeeded: 0,
+  totalEvaluated: 0,
+  successRate: 0,
+  evaluatedToday: 0,
+  matchesToday: 0,
+  appliedToday: 0,
+  dailyApplyCap: 25,
+  botRunning: false,
+  botPaused: false,
+  currentStatus: 'Idle',
+  platforms: { Indeed: 0, Naukri: 0, LinkedIn: 0, 'Web Search': 0 },
+};
+
+export function useBotStream() {
+  const [metrics, setMetrics] = useState(DEFAULT_METRICS);
+  const [aiStatus, setAiStatus] = useState({ statusText: 'Checking AI...', online: false });
+  const [logs, setLogs] = useState([]);
+
+  const refreshAll = useCallback(async () => {
+    try {
+      const [m, ai, recentLogs] = await Promise.all([
+        dashboardApi.getMetrics(),
+        dashboardApi.getAiStatus(),
+        dashboardApi.getLogs(),
+      ]);
+      setMetrics(m);
+      setAiStatus(ai);
+      setLogs(recentLogs);
+    } catch {
+      // Backend might still be starting up
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshAll();
+    const timer = setInterval(refreshAll, 5000);
+
+    const sse = new EventSource('/api/dashboard/stream');
+    sse.addEventListener('log', (event) => {
+      setLogs((prev) => [...prev.slice(-499), event.data]);
+    });
+    sse.addEventListener('status', (event) => {
+      try {
+        const parsed = JSON.parse(event.data);
+        setMetrics((prev) => ({
+          ...prev,
+          botRunning: parsed.running ?? prev.botRunning,
+          botPaused: parsed.paused ?? prev.botPaused,
+          currentStatus: parsed.status ?? prev.currentStatus,
+        }));
+      } catch {
+        // Ignore malformed SSE status frame
+      }
+    });
+
+    return () => {
+      clearInterval(timer);
+      sse.close();
+    };
+  }, [refreshAll]);
+
+  return { metrics, aiStatus, logs, refreshAll };
+}
