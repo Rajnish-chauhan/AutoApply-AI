@@ -50,11 +50,16 @@ export function SuggestionsPage({ refreshAll }) {
     }
   };
 
+  const extractEmailFromJob = (job) => {
+    if (job?.suggestedEmail) return job.suggestedEmail;
+    const match = (job?.detail || '').match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+    return match ? match[0] : '';
+  };
+
   const handleSelect = async (job) => {
     setSelected(job);
     setTailoredPdf(null);
-    const match = (job.detail || '').match(/[\w.-]+@[\w.-]+\.\w+/);
-    setRecipientEmail(match ? match[0] : '');
+    setRecipientEmail(extractEmailFromJob(job));
     setDraft('Drafting tailored cover letter...');
     await generateDraft(job);
   };
@@ -80,12 +85,18 @@ export function SuggestionsPage({ refreshAll }) {
 
   const handleOpenTarget = () => {
     if (!selected) return;
+    if (selected.careerUrl) {
+      window.open(selected.careerUrl, '_blank');
+      return;
+    }
     const detail = selected.detail || '';
     if (detail.includes('Email resume to:')) {
       const email = detail.replace('Email resume to:', '').trim();
       window.open(`mailto:${email}`, '_blank');
     } else if (detail.includes('Career Page:')) {
       window.open(detail.replace('Career Page:', '').trim(), '_blank');
+    } else if (detail.includes('Career Link:')) {
+      window.open(detail.replace('Career Link:', '').trim(), '_blank');
     } else if (selected.url) {
       window.open(selected.url, '_blank');
     }
@@ -199,13 +210,22 @@ export function SuggestionsPage({ refreshAll }) {
           </CardHeader>
 
           <CardContent className="flex-1 min-h-0 flex flex-col gap-3 pt-4">
-            <Field label="Recipient Email">
+            <Field
+              label="Recipient Email"
+              hint={
+                selected
+                  ? extractEmailFromJob(selected)
+                    ? 'Auto-detected recruiter email from listing'
+                    : 'No HR email found on job post — use Open URL to apply on their portal, or type an HR email manually'
+                  : undefined
+              }
+            >
               <Input
                 type="email"
                 disabled={!selected}
                 value={recipientEmail}
                 onChange={(e) => setRecipientEmail(e.target.value)}
-                placeholder="hiring@company.com"
+                placeholder={selected && !extractEmailFromJob(selected) ? 'No email listed — enter manually or click Open URL' : 'hiring@company.com'}
               />
             </Field>
 
