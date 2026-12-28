@@ -74,6 +74,7 @@ export const profileApi = {
 export const credentialsApi = {
   get: () => api.get('/credentials').then((r) => r.data),
   save: (payload) => api.put('/credentials', payload).then((r) => r.data),
+  testSmtp: (payload) => api.post('/credentials/smtp/test', payload).then((r) => r.data),
 };
 
 export default api;
