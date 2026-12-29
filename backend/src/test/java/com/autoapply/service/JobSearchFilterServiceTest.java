@@ -65,4 +65,27 @@ class JobSearchFilterServiceTest {
                 "LinkedIn", "Java Backend Developer", "Associate Java Developer (Fresher)", "Noida, Uttar Pradesh",
                 "Freshers welcome! Java, Spring Boot, SQL, REST APIs (0-1 years).", settings).allowed());
     }
+
+    @Test
+    void rejectsConsultantsAndCncOperatorsWhenQueriesTargetDeveloperRoles() {
+        SearchSettings devSettings = defaultFresherSettings();
+        devSettings.setQueries(List.of(
+                "Full Stack Developer", "Software Engineer", "Java Backend Developer",
+                "spring ai developer", "java developer with ai"));
+        devSettings.setLocationScope("Entire Country");
+
+        assertFalse(filterService.evaluateTitleAndCard(
+                "Indeed", "spring ai developer", "AI Remediation Consultant_MAST", "India", devSettings).allowed(),
+                "Non-developer AI Consultant role must not pass Target Queries filter");
+        assertFalse(filterService.evaluateTitleAndCard(
+                "Indeed", "Software Engineer", "CNC Programmer", "India", devSettings).allowed(),
+                "Manufacturing CNC Programmer must not pass developer queries");
+        assertFalse(filterService.evaluateTitleAndCard(
+                "LinkedIn", "Full Stack Developer", "Business Development Manager", "Noida", devSettings).allowed(),
+                "Business Development Manager must not pass developer queries");
+        assertTrue(filterService.evaluateTitleAndCard(
+                "Indeed", "spring ai developer", "Java Spring AI Developer", "India", devSettings).allowed());
+        assertTrue(filterService.evaluateTitleAndCard(
+                "Indeed", "Full Stack Developer", "Full Stack Development Internship", "Noida", devSettings).allowed());
+    }
 }

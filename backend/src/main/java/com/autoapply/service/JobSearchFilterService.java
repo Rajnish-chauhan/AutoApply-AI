@@ -21,11 +21,26 @@ public class JobSearchFilterService {
             "junior", "entry", "level", "role", "job", "jobs", "with", "and", "the", "for", "in"
     );
 
-    private static final Set<String> TECH_FAMILY_TITLE_TOKENS = Set.of(
-            "developer", "engineer", "software", "sde", "swe", "fullstack", "backend", "frontend",
-            "programmer", "coder", "java", "spring", "springboot", "react", "node", "python",
-            "web", "api", "microservices", "cloud", "aws", "devops", "qa", "sdet", "data",
-            "ai", "ml", "application", "systems", "platform", "technical", "intern", "trainee", "apprentice"
+    private static final Set<String> DEV_ROLE_NOUNS = Set.of(
+            "developer", "engineer", "sde", "swe", "coder", "programmer",
+            "devops", "sdet", "fullstack", "backend", "frontend", "springboot"
+    );
+
+    private static final Set<String> DEV_STACK_TOKENS = Set.of(
+            "software", "java", "spring", "react", "node", "python",
+            "microservices", "api", "web"
+    );
+
+    private static final Set<String> HARD_NON_DEV_DOMAIN_TOKENS = Set.of(
+            "cnc", "mechanical", "civil", "electrical", "chemical", "welder", "machinist",
+            "lathe", "doctor", "physician", "nurse", "pharmacist", "medical", "accountant",
+            "tax", "audit", "auditor", "recruiter", "recruitment", "hr", "sales", "marketing",
+            "bpo", "telecaller", "teacher", "professor"
+    );
+
+    private static final Set<String> NON_DEV_BUSINESS_ROLES = Set.of(
+            "consultant", "remediation", "advisor", "presales", "coordinator",
+            "specialist", "support", "analyst", "manager", "executive", "associate"
     );
 
     private static final Pattern SENIOR_TITLE_PATTERN = Pattern.compile(
@@ -211,7 +226,7 @@ public class JobSearchFilterService {
 
         Set<String> querySpecificTokens = new LinkedHashSet<>();
         Set<String> queryAllTokens = new LinkedHashSet<>();
-        boolean hasTechQuery = false;
+        boolean hasDevRoleQuery = false;
 
         for (String q : queriesToCheck) {
             if (q == null || q.isBlank()) {
@@ -223,8 +238,8 @@ public class JobSearchFilterService {
                 if (!GENERIC_QUERY_STOPWORDS.contains(tok)) {
                     querySpecificTokens.add(tok);
                 }
-                if (TECH_FAMILY_TITLE_TOKENS.contains(tok)) {
-                    hasTechQuery = true;
+                if (DEV_ROLE_NOUNS.contains(tok) || "software".equals(tok)) {
+                    hasDevRoleQuery = true;
                 }
             }
         }
@@ -233,23 +248,36 @@ public class JobSearchFilterService {
             querySpecificTokens.addAll(queryAllTokens);
         }
 
-        for (String tok : titleTokens) {
-            if (querySpecificTokens.contains(tok)) {
+        if (hasDevRoleQuery) {
+            // Reject manufacturing/hardware/medical/finance/sales domains unless user explicitly queried them
+            for (String tok : titleTokens) {
+                if (HARD_NON_DEV_DOMAIN_TOKENS.contains(tok) && !queryAllTokens.contains(tok)) {
+                    return false;
+                }
+            }
+
+            boolean hasExplicitDevNoun = titleTokens.stream().anyMatch(DEV_ROLE_NOUNS::contains)
+                    || (titleTokens.contains("development") && titleTokens.stream().anyMatch(DEV_STACK_TOKENS::contains));
+            boolean hasDevStackToken = titleTokens.stream().anyMatch(DEV_STACK_TOKENS::contains);
+
+            // Reject Consultant / Remediation / Analyst / Sales Coordinator titles unless paired with an explicit coding role noun
+            boolean hasUnrequestedNonDevRole = titleTokens.stream()
+                    .anyMatch(t -> NON_DEV_BUSINESS_ROLES.contains(t) && !queryAllTokens.contains(t));
+            if (hasUnrequestedNonDevRole && !hasExplicitDevNoun) {
+                return false;
+            }
+
+            if (hasExplicitDevNoun) {
+                return true;
+            }
+            if (hasDevStackToken && titleTokens.stream().anyMatch(t -> querySpecificTokens.contains(t))) {
                 return true;
             }
         }
 
-        // Allow well-known engineering role equivalents when candidate queries target software engineering roles
-        if (hasTechQuery) {
-            for (String tok : titleTokens) {
-                if (TECH_FAMILY_TITLE_TOKENS.contains(tok)) {
-                    return true;
-                }
-            }
-        }
-
+        // Fallback for non-developer custom queries
         for (String tok : titleTokens) {
-            if (queryAllTokens.contains(tok)) {
+            if (querySpecificTokens.contains(tok) && !"ai".equals(tok) && !"data".equals(tok)) {
                 return true;
             }
         }

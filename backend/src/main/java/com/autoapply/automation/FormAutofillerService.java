@@ -652,17 +652,39 @@ public class FormAutofillerService {
             if (!isTypeahead || page == null || page.isClosed()) {
                 return;
             }
-            Thread.sleep(650);
+            Thread.sleep(600);
             Locator suggestions = page.locator(
                     "[role='listbox'] [role='option']:visible, " +
                             ".basic-typeahead__selectable:visible, " +
-                            "[id*='typeahead'] li:visible");
-            if (suggestions.count() > 0) {
-                suggestions.first().click();
-            } else {
-                field.press("ArrowDown");
-                Thread.sleep(200);
-                field.press("Enter");
+                            "[id*='typeahead'] li:visible, " +
+                            "ul[role='listbox'] li:visible");
+            int optCount = suggestions.count();
+            if (optCount > 0) {
+                List<Locator> optLocators = suggestions.all();
+                List<String> optTexts = new ArrayList<>();
+                for (Locator opt : optLocators) {
+                    String txt = "";
+                    try {
+                        txt = opt.innerText();
+                    } catch (Exception ignored) {
+                    }
+                    optTexts.add(txt != null ? txt.replaceAll("\\s+", " ").trim() : "");
+                }
+                int matchIdx = findBestOptionIndex(optTexts, value);
+                if (matchIdx >= 0 && matchIdx < optLocators.size()) {
+                    optLocators.get(matchIdx).click();
+                } else {
+                    String vLower = value != null ? value.toLowerCase().trim() : "";
+                    for (int i = 0; i < optTexts.size(); i++) {
+                        String optLower = optTexts.get(i).toLowerCase().replace(".", "").trim();
+                        String targetClean = vLower.replace(".", "").trim();
+                        if (!optLower.isBlank() && !targetClean.isBlank()
+                                && (optLower.equals(targetClean) || optLower.startsWith(targetClean) || targetClean.startsWith(optLower))) {
+                            optLocators.get(i).click();
+                            break;
+                        }
+                    }
+                }
             }
         } catch (InterruptedException ie) {
             Thread.currentThread().interrupt();
@@ -913,6 +935,7 @@ public class FormAutofillerService {
                             + "' failed portal validation with error: '" + errText
                             + "'. Provide ONLY a valid corrected answer fitting this format.";
                     Optional<String> repaired = resolveFresherTopicExperienceYears(label, profile)
+                            .or(() -> matchVault(label, profile))
                             .or(() -> aiFormAnswerService.answerFormQuestion(repairPrompt, jobTitle, company, pageContext));
                     if (repaired.isPresent()) {
                         String nextVal = clampAnswerForField(field, label, repaired.get(), profile);
@@ -1179,12 +1202,17 @@ public class FormAutofillerService {
             Object requiredDom = field.evaluate("el => {" +
                     "const lbl = el.closest('label');" +
                     "if (lbl && /\\*|\\brequired\\b/i.test(lbl.innerText || '')) return true;" +
+                    "if (el.id) {" +
+                    "  try { const forLbl = document.querySelector('label[for=\"' + CSS.escape(el.id) + '\"]'); if (forLbl && /\\*|\\brequired\\b/i.test(forLbl.innerText || '')) return true; } catch (ignored) {}" +
+                    "}" +
                     "const box = el.closest('[class*=\"Question\"], .ia-Questions-item, .fb-dash-form-element, [data-test-form-element], fieldset, [role=\"radiogroup\"], [role=\"group\"]');" +
                     "if (box && (/\\*/.test(box.innerText || '') || /answer this question to continue|this field is required|please make a selection/i.test(box.innerText || ''))) return true;" +
                     "let cur = el.parentElement;" +
                     "for (let i = 0; i < 3 && cur; i++) {" +
                     "  const tag = (cur.tagName || '').toUpperCase();" +
-                    "  if (tag === 'FORM' || tag === 'DIALOG' || cur.getAttribute('role') === 'dialog' || cur.querySelectorAll('fieldset, [role=\"radiogroup\"]').length > 1) break;" +
+                    "  if (tag === 'FORM' || tag === 'DIALOG' || cur.getAttribute('role') === 'dialog'" +
+                    "      || cur.querySelectorAll('fieldset, [role=\"radiogroup\"]').length > 1" +
+                    "      || cur.querySelectorAll('input:not([type=\"hidden\"]):not([type=\"radio\"]):not([type=\"checkbox\"]), select, textarea').length > 1) break;" +
                     "  if (/\\*/.test(cur.innerText || '') || /this field is required|please make a selection/i.test(cur.innerText || '')) return true;" +
                     "  cur = cur.parentElement;" +
                     "}" +
@@ -1337,6 +1365,15 @@ public class FormAutofillerService {
             return Optional.empty();
         }
         String lower = labelText.toLowerCase().trim();
+        String normalizedLabel = lower.replace("*", "").replace("(required)", "").trim();
+        if (normalizedLabel.equals("title") || normalizedLabel.equals("salutation")
+                || normalizedLabel.equals("prefix") || normalizedLabel.equals("name prefix")
+                || normalizedLabel.equals("honorific")) {
+            String gender = profile != null && profile.getQaVault() != null && profile.getQaVault().getGender() != null
+                    ? profile.getQaVault().getGender().toLowerCase()
+                    : "";
+            return Optional.of(gender.contains("female") ? "Ms" : "Mr");
+        }
         vaultLoop:
         for (VaultRule rule : VAULT_RULES) {
             for (String pattern : rule.patterns()) {

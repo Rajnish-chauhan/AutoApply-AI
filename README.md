@@ -267,7 +267,7 @@ All settings in `backend/.env.example` have safe development defaults and can al
 
 ## Testing & Verification
 
-- **Backend Suite** (68 unit & `@SpringBootTest` MockMvc integration tests across 16 test classes covering Dual-JPA H2 compatibility, AES-256-GCM cryptography, profile/QA validation, multipart PDF upload/parsing, SMTP port/format/handshake guards, outreach drafts, AI prompt isolation, OpenPDF report/resume export, job search filters, form autofill, pagination loop guards, and browser session locking):
+- **Backend Suite** (70 unit & `@SpringBootTest` MockMvc integration tests across 16 test classes covering Dual-JPA H2 compatibility, AES-256-GCM cryptography, profile/QA validation, multipart PDF upload/parsing, SMTP port/format/handshake guards, outreach drafts, AI prompt isolation, OpenPDF report/resume export, job search filters, form autofill, pagination loop guards, and browser session locking):
   ```bash
   cd backend
   ./mvnw -B test

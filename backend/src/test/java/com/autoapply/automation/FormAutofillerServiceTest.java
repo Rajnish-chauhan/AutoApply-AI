@@ -532,4 +532,63 @@ class FormAutofillerServiceTest {
         verify(optNo, never()).click(any());
         verify(submitFirst).click();
     }
+
+    @Test
+    void fillsSalutationTitleAsMrOrMsAndSelectsMatchingComboboxOptionInsteadOfDoctor() {
+        CandidateProfile maleProfile = new CandidateProfile();
+        maleProfile.getQaVault().setGender("Male");
+        assertEquals(Optional.of("Mr"), formAutofillerService.matchVault("Title *", maleProfile));
+        assertEquals(Optional.of("Mr"), formAutofillerService.matchVault("Salutation", maleProfile));
+
+        CandidateProfile femaleProfile = new CandidateProfile();
+        femaleProfile.getQaVault().setGender("Female");
+        assertEquals(Optional.of("Ms"), formAutofillerService.matchVault("Title*", femaleProfile));
+
+        when(configurationService.getOrCreateProfile()).thenReturn(maleProfile);
+
+        Page page = mock(Page.class);
+        lenient().when(page.isClosed()).thenReturn(false);
+        lenient().when(page.url()).thenReturn("https://careers.example.com/apply");
+        lenient().when(page.innerText("body")).thenReturn("General Information");
+
+        Locator zeroLoc = mock(Locator.class);
+        lenient().when(zeroLoc.count()).thenReturn(0);
+        lenient().when(zeroLoc.all()).thenReturn(java.util.List.of());
+        lenient().when(page.locator(anyString())).thenReturn(zeroLoc);
+
+        Locator titleInput = mock(Locator.class);
+        Locator inputs = mock(Locator.class);
+        when(page.locator(argThat((String s) -> s != null && s.startsWith("input[type='text']:visible"))))
+                .thenReturn(inputs);
+        when(inputs.all()).thenReturn(java.util.List.of(titleInput));
+        lenient().when(titleInput.getAttribute("aria-label")).thenReturn("Title *");
+        lenient().when(titleInput.getAttribute("role")).thenReturn("combobox");
+        lenient().when(titleInput.inputValue()).thenReturn("");
+        lenient().when(titleInput.evaluate(anyString())).thenReturn(Boolean.FALSE);
+
+        Locator suggestions = mock(Locator.class);
+        Locator doctorOpt = mock(Locator.class);
+        Locator mrOpt = mock(Locator.class);
+        when(page.locator(argThat((String s) -> s != null && s.startsWith("[role='listbox'] [role='option']"))))
+                .thenReturn(suggestions);
+        when(suggestions.count()).thenReturn(2);
+        when(suggestions.all()).thenReturn(java.util.List.of(doctorOpt, mrOpt));
+        lenient().when(doctorOpt.innerText()).thenReturn("Doctor");
+        lenient().when(mrOpt.innerText()).thenReturn("Mr");
+
+        Locator submitBtn = mock(Locator.class);
+        Locator submitFirst = mock(Locator.class);
+        when(page.locator(argThat((String s) -> s != null && s.startsWith("button[aria-label='Submit application']"))))
+                .thenReturn(submitBtn);
+        when(submitBtn.count()).thenReturn(1, 0);
+        when(submitBtn.first()).thenReturn(submitFirst);
+
+        FormAutofillerService.AutofillOutcome outcome = formAutofillerService.autoFillFormWithOutcome(
+                page, "Software Engineer", "Acme", "https://careers.example.com/apply", "Indeed");
+
+        assertTrue(outcome.submitted(), () -> "Expected submitted=true but got: " + outcome);
+        verify(titleInput).fill("Mr");
+        verify(mrOpt).click();
+        verify(doctorOpt, never()).click();
+    }
 }
