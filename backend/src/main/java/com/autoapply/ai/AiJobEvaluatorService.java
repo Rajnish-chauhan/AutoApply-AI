@@ -4,6 +4,7 @@ import com.autoapply.domain.postgres.entity.CandidateProfile;
 import com.autoapply.domain.postgres.entity.SearchSettings;
 import com.autoapply.service.BotLogService;
 import com.autoapply.service.ConfigurationService;
+import com.autoapply.service.JobSearchFilterService;
 import com.autoapply.service.ResumeParserService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,6 +32,7 @@ public class AiJobEvaluatorService {
     private final ObjectMapper objectMapper;
     private final BotLogService botLogService;
     private final ResumeParserService resumeParserService;
+    private final JobSearchFilterService jobSearchFilterService;
     private final boolean redisEnabled;
 
     public AiJobEvaluatorService(
@@ -39,7 +41,7 @@ public class AiJobEvaluatorService {
             StringRedisTemplate redisTemplate,
             ObjectMapper objectMapper,
             BotLogService botLogService) {
-        this(aiClientFactory, configurationService, null, redisTemplate, objectMapper, botLogService, true);
+        this(aiClientFactory, configurationService, null, null, redisTemplate, objectMapper, botLogService, true);
     }
 
     public AiJobEvaluatorService(
@@ -49,7 +51,7 @@ public class AiJobEvaluatorService {
             ObjectMapper objectMapper,
             BotLogService botLogService,
             @Value("${autoapply.redis.enabled:true}") boolean redisEnabled) {
-        this(aiClientFactory, configurationService, null, redisTemplate, objectMapper, botLogService, redisEnabled);
+        this(aiClientFactory, configurationService, null, null, redisTemplate, objectMapper, botLogService, redisEnabled);
     }
 
     @Autowired
@@ -57,6 +59,7 @@ public class AiJobEvaluatorService {
             DynamicAiClientFactory aiClientFactory,
             ConfigurationService configurationService,
             ResumeParserService resumeParserService,
+            JobSearchFilterService jobSearchFilterService,
             StringRedisTemplate redisTemplate,
             ObjectMapper objectMapper,
             BotLogService botLogService,
@@ -64,6 +67,7 @@ public class AiJobEvaluatorService {
         this.aiClientFactory = aiClientFactory;
         this.configurationService = configurationService;
         this.resumeParserService = resumeParserService;
+        this.jobSearchFilterService = jobSearchFilterService != null ? jobSearchFilterService : new JobSearchFilterService();
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
         this.botLogService = botLogService;
@@ -73,6 +77,12 @@ public class AiJobEvaluatorService {
     public JobEvaluationResult evaluateJob(String jobTitle, String jobDescription) {
         CandidateProfile profile = configurationService.getOrCreateProfile();
         SearchSettings settings = configurationService.getOrCreateSettings();
+
+        JobSearchFilterService.FilterDecision filterDecision = jobSearchFilterService.evaluateFullListing(
+                null, null, jobTitle, "", jobDescription, settings);
+        if (!filterDecision.allowed()) {
+            return new JobEvaluationResult(0, false, filterDecision.reason(), false, "{\"filtered\":true}");
+        }
 
         String skillsStr = String.join(", ", profile.getSkills());
         String queriesStr = String.join(", ", settings.getQueries());

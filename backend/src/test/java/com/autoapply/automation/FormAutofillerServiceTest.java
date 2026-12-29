@@ -413,4 +413,55 @@ class FormAutofillerServiceTest {
         verify(sqlInput).fill("1");
         verify(optionalCompInput, never()).fill(anyString());
     }
+
+    @Test
+    void handlesNaukriChatbotDrawerAndClicksSaveUntilConfirmed() {
+        CandidateProfile profile = new CandidateProfile();
+        profile.getQaVault().setExpectedCtc("6");
+        when(configurationService.getOrCreateProfile()).thenReturn(profile);
+
+        Page page = mock(Page.class);
+        lenient().when(page.isClosed()).thenReturn(false);
+        lenient().when(page.url()).thenReturn("https://www.naukri.com/job-listings-swe-123");
+        when(page.innerText("body")).thenReturn("Apply now", "You have successfully applied to this job");
+
+        Locator zeroLoc = mock(Locator.class);
+        lenient().when(zeroLoc.count()).thenReturn(0);
+        lenient().when(zeroLoc.all()).thenReturn(java.util.List.of());
+        lenient().when(page.locator(anyString())).thenReturn(zeroLoc);
+
+        Locator drawer = mock(Locator.class);
+        Locator bot = mock(Locator.class);
+        lenient().when(bot.locator(anyString())).thenReturn(zeroLoc);
+        when(page.locator(contains("div.chatbot_Drawer:visible"))).thenReturn(drawer);
+        when(drawer.count()).thenReturn(1, 1, 0);
+        when(drawer.first()).thenReturn(bot);
+        when(bot.innerText()).thenReturn("What is your expected CTC?");
+
+        Locator botMsg = mock(Locator.class);
+        Locator lastMsg = mock(Locator.class);
+        when(bot.locator(contains(".botMsg:visible"))).thenReturn(botMsg);
+        when(botMsg.count()).thenReturn(1);
+        when(botMsg.last()).thenReturn(lastMsg);
+        when(lastMsg.innerText()).thenReturn("What is your expected CTC?");
+
+        Locator input = mock(Locator.class);
+        Locator inputFirst = mock(Locator.class);
+        when(bot.locator(contains("input[type='text']:visible"))).thenReturn(input);
+        when(input.count()).thenReturn(1);
+        when(input.first()).thenReturn(inputFirst);
+
+        Locator saveBtn = mock(Locator.class);
+        Locator saveFirst = mock(Locator.class);
+        when(bot.locator(contains("button.sendMsg:visible"))).thenReturn(saveBtn);
+        when(saveBtn.count()).thenReturn(1);
+        when(saveBtn.first()).thenReturn(saveFirst);
+
+        FormAutofillerService.AutofillOutcome outcome = formAutofillerService.autoFillFormWithOutcome(
+                page, "Software Engineer", "Tyloones Software", "https://www.naukri.com/job-listings-swe-123", "Naukri");
+
+        assertTrue(outcome.submitted(), "Naukri chatbot submission should succeed cleanly");
+        verify(inputFirst).fill("6");
+        verify(saveFirst).click();
+    }
 }

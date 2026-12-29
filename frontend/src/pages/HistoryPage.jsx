@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, Radar, Search, ExternalLink, ClipboardList, FileText } from 'lucide-react';
+import { RefreshCw, Radar, Search, ExternalLink, ClipboardList, FileText, Play } from 'lucide-react';
 import { jobsApi } from '../api/client';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { Button } from '../components/ui/Button';
@@ -7,21 +7,24 @@ import { Card, CardContent } from '../components/ui/Card';
 import { Input } from '../components/ui/Input';
 import { useToast } from '../components/ui/toastContext';
 
-const STATUS_FILTERS = ['All', 'Applied', 'Interviewing', 'Suggested', 'Approval Needed', 'Skipped', 'Rejected'];
+const STATUS_FILTERS = ['All', 'Applied', 'Applying', 'Interviewing', 'Suggested', 'Approval Needed', 'Skipped', 'Rejected'];
 
 export function HistoryPage() {
   const toast = useToast();
   const [rows, setRows] = useState([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
+  const [selectedIds, setSelectedIds] = useState([]);
   const [loading, setLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [applyingSelected, setApplyingSelected] = useState(false);
 
   const loadHistory = async () => {
     setLoading(true);
     try {
       const data = await jobsApi.getHistory();
       setRows(data);
+      setSelectedIds((prev) => prev.filter((id) => data.some((r) => r.id === id && r.status !== 'Applied')));
     } catch (err) {
       toast.error('Failed to load history', err.message);
     } finally {
@@ -69,6 +72,42 @@ export function HistoryPage() {
       .some((v) => v.toLowerCase().includes(q));
   });
 
+  const selectableFiltered = filtered.filter((r) => r.status !== 'Applied' && r.status !== 'Applying');
+  const allFilteredSelected =
+    selectableFiltered.length > 0 && selectableFiltered.every((r) => selectedIds.includes(r.id));
+
+  const toggleRowSelection = (id) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const toggleSelectAllFiltered = () => {
+    if (allFilteredSelected) {
+      const visibleSet = new Set(selectableFiltered.map((r) => r.id));
+      setSelectedIds((prev) => prev.filter((id) => !visibleSet.has(id)));
+    } else {
+      setSelectedIds((prev) => {
+        const merged = new Set(prev);
+        selectableFiltered.forEach((r) => merged.add(r.id));
+        return Array.from(merged);
+      });
+    }
+  };
+
+  const handleApplySelected = async () => {
+    if (selectedIds.length === 0) return;
+    setApplyingSelected(true);
+    try {
+      const res = await jobsApi.applySelected(selectedIds);
+      toast.success(`Applying ${res.queued || selectedIds.length} selected job(s)`, res.message);
+      setSelectedIds([]);
+      await loadHistory();
+    } catch (err) {
+      toast.error('Apply selected failed', err.response?.data?.detail || err.message);
+    } finally {
+      setApplyingSelected(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -101,6 +140,12 @@ export function HistoryPage() {
             <Radar className="w-3.5 h-3.5" />
             Scan Statuses
           </Button>
+          {selectedIds.length > 0 && (
+            <Button variant="success" size="sm" loading={applyingSelected} onClick={handleApplySelected}>
+              <Play className="w-3.5 h-3.5" />
+              Apply Selected ({selectedIds.length})
+            </Button>
+          )}
           <a
             href={jobsApi.getExportPdfUrl(statusFilter, search)}
             className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md bg-zinc-900 text-zinc-50 hover:bg-zinc-800 dark:bg-zinc-50 dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-colors"
@@ -134,6 +179,16 @@ export function HistoryPage() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-zinc-200 text-xs font-medium text-zinc-500 bg-zinc-50 dark:border-zinc-800 dark:text-zinc-400 dark:bg-zinc-950">
+                  <th className="py-2.5 pl-3 pr-1.5 w-8">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all pending applications"
+                      checked={allFilteredSelected}
+                      disabled={selectableFiltered.length === 0}
+                      onChange={toggleSelectAllFiltered}
+                      className="rounded border-zinc-300 dark:border-zinc-700 cursor-pointer"
+                    />
+                  </th>
                   <th className="py-2.5 px-2.5">Company</th>
                   <th className="py-2.5 px-2.5">Role</th>
                   <th className="py-2.5 px-2.5">Platform</th>
@@ -146,7 +201,7 @@ export function HistoryPage() {
               <tbody className="divide-y divide-zinc-200/80 dark:divide-zinc-800/70 text-sm">
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-12 text-center text-zinc-500 text-xs">
+                    <td colSpan={8} className="py-12 text-center text-zinc-500 text-xs">
                       No applications yet
                     </td>
                   </tr>
@@ -154,6 +209,7 @@ export function HistoryPage() {
                   filtered.map((row) => {
                     const careerMatch = row.detail?.match(/Career (?:Page|Link):\s*(https?:\/\/\S+)/i);
                     const applyUrl = careerMatch ? careerMatch[1] : row.url;
+                    const canSelect = row.status !== 'Applied' && row.status !== 'Applying';
                     let urlLabel = '—';
                     if (applyUrl) {
                       try {
@@ -169,6 +225,16 @@ export function HistoryPage() {
                     const fullDateTooltip = row.createdAt ? new Date(row.createdAt).toLocaleString() : undefined;
                     return (
                       <tr key={row.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-900/60 transition-colors">
+                        <td className="py-2.5 pl-3 pr-1.5">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${row.title} at ${row.company}`}
+                            disabled={!canSelect}
+                            checked={selectedIds.includes(row.id)}
+                            onChange={() => toggleRowSelection(row.id)}
+                            className="rounded border-zinc-300 dark:border-zinc-700 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                          />
+                        </td>
                         <td className="py-2.5 px-2.5 font-medium text-zinc-900 dark:text-zinc-100 max-w-[100px] truncate" title={row.company}>
                           {row.company}
                         </td>

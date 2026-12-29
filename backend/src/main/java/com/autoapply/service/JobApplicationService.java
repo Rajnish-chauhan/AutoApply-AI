@@ -379,12 +379,13 @@ public class JobApplicationService {
     @Transactional
     public Optional<JobApplication> updateStatus(Long id, String newStatus, String newDetail) {
         return jobApplicationRepository.findById(id).map(app -> {
+            String prevStatus = app.getStatus();
             app.setStatus(newStatus);
             if (newDetail != null && !newDetail.isBlank()) {
                 app.setDetail(newDetail);
             }
             JobApplication saved = jobApplicationRepository.save(app);
-            if ("Applied".equals(newStatus) || "Manual Approval Apply".equals(newStatus)) {
+            if ("Applied".equals(newStatus) && !"Applied".equals(prevStatus)) {
                 incrementDailyCounter(REDIS_APPLIED_TODAY_PREFIX);
             }
             return saved;

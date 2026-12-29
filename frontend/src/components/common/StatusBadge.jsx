@@ -3,6 +3,7 @@ import { Badge } from '../ui/Badge';
 const STATUS_VARIANT = {
   Applied: 'success',
   'Manual Approval Apply': 'success',
+  Applying: 'info',
   Interviewing: 'info',
   'Offer Received': 'success',
   Suggested: 'info',

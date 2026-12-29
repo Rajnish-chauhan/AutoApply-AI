@@ -85,14 +85,35 @@ public class PlaywrightBrowserManager {
         return null;
     }
 
+    public Page ensureLivePage(BrowserContext context, Page candidate) {
+        if (candidate != null && !candidate.isClosed()) {
+            return candidate;
+        }
+        if (context == null) {
+            throw new IllegalStateException("Browser context is null");
+        }
+        for (Page existing : context.pages()) {
+            if (existing != null && !existing.isClosed()) {
+                return existing;
+            }
+        }
+        return context.newPage();
+    }
+
     public void gotoWithRetry(Page page, String url, int retries) {
         for (int attempt = 0; attempt <= retries; attempt++) {
             try {
+                if (page == null || page.isClosed()) {
+                    throw new IllegalStateException("Target page is closed before navigation");
+                }
                 page.navigate(url, new Page.NavigateOptions()
                         .setWaitUntil(WaitUntilState.DOMCONTENTLOADED)
                         .setTimeout(30000));
                 return;
             } catch (Exception e) {
+                if (page == null || page.isClosed()) {
+                    throw e;
+                }
                 if (attempt < retries) {
                     botLogService.warn("BROWSER", "Navigation to " + url + " failed: " + e.getMessage() + ". Retrying...");
                     sleepSeconds(3);
@@ -285,17 +306,21 @@ public class PlaywrightBrowserManager {
                 || url.contains("/account/login")) {
             return true;
         }
-        if (hasAnyLocator(page, "input[type='password']:visible")) {
-            return true;
-        }
         try {
-            // If direct anonymous application inputs or Apply-now submit controls exist without password fields,
+            // If direct anonymous application inputs, Apply-now submit controls, or Guest Apply actions exist,
             // it does not force account creation.
-            boolean hasDirectFormFields = hasAnyLocator(page,
+            boolean hasDirectOrGuestPath = hasAnyLocator(page,
                     "main form input[type='email']:visible, form input[type='file'], " +
-                            "button:visible:has-text('Submit application'), button:visible:has-text('Submit Application')");
-            if (hasDirectFormFields) {
+                            "button:visible:has-text('Submit application'), button:visible:has-text('Submit Application'), " +
+                            "a:visible:has-text('Continue as Guest'), button:visible:has-text('Continue as Guest'), " +
+                            "a:visible:has-text('Apply as Guest'), button:visible:has-text('Apply as Guest'), " +
+                            "a:visible:has-text('Continue without signing in'), button:visible:has-text('Continue without signing in'), " +
+                            "a:visible:has-text('Apply Manually'), button:visible:has-text('Apply Manually')");
+            if (hasDirectOrGuestPath) {
                 return false;
+            }
+            if (hasAnyLocator(page, "input[type='password']:visible")) {
+                return true;
             }
             Locator scope = page.locator("main:visible, [role='dialog']:visible, dialog:visible");
             String body = scope.count() > 0 ? scope.first().innerText() : page.innerText("body");

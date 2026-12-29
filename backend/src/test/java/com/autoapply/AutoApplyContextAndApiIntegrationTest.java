@@ -317,4 +317,13 @@ class AutoApplyContextAndApiIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Invalid Request"));
     }
+
+    @Test
+    void handlesApplySelectedEndpointGracefully() throws Exception {
+        mockMvc.perform(post("/api/jobs/apply-selected")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"jobIds\": []}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.queued").value(0));
+    }
 }

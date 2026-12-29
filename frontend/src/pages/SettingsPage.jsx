@@ -710,7 +710,7 @@ export function SettingsPage({ refreshAll }) {
           <div className="space-y-2">
             <span className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">Enabled Platforms</span>
             <div className="flex flex-wrap gap-2">
-              {['Indeed', 'Naukri', 'LinkedIn'].map((plat) => {
+              {['Indeed', 'Naukri', 'LinkedIn', 'Web Search'].map((plat) => {
                 const active = form.targetPlatforms.includes(plat);
                 return (
                   <button

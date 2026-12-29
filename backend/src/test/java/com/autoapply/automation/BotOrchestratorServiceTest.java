@@ -86,6 +86,7 @@ class BotOrchestratorServiceTest {
         platformPages.put("LinkedIn", linkedInPage);
 
         SearchSettings settings = new SearchSettings();
+        settings.setTargetPlatforms(List.of("Indeed", "Naukri", "LinkedIn", "Web Search"));
         settings.setQueries(List.of("Java Developer", "Backend Engineer"));
         settings.setMaxJobsPerQuery(4);
 
@@ -138,6 +139,7 @@ class BotOrchestratorServiceTest {
         platformPages.put("LinkedIn", linkedInPage);
 
         SearchSettings settings = new SearchSettings();
+        settings.setTargetPlatforms(List.of("LinkedIn", "Web Search"));
         settings.setQueries(List.of("Java Developer"));
         settings.setMaxJobsPerQuery(10);
 
@@ -168,6 +170,7 @@ class BotOrchestratorServiceTest {
         platformPages.put("LinkedIn", linkedInPage);
 
         SearchSettings settings = new SearchSettings();
+        settings.setTargetPlatforms(List.of("LinkedIn", "Web Search"));
         settings.setQueries(List.of("Java Developer"));
         settings.setMaxJobsPerQuery(4);
 
@@ -238,5 +241,26 @@ class BotOrchestratorServiceTest {
         assertEquals("completed", completed.category());
         assertTrue(completed.reason().contains("3 applied"));
         assertTrue(completed.reason().contains("Max Jobs / Query (10)"));
+    }
+
+    @Test
+    void excludesWebSearchWhenNotSelectedInTargetPlatforms() {
+        BrowserContext context = mock(BrowserContext.class);
+        Page linkedInPage = mock(Page.class);
+        Map<String, Page> platformPages = new LinkedHashMap<>();
+        platformPages.put("LinkedIn", linkedInPage);
+
+        SearchSettings settings = new SearchSettings();
+        settings.setTargetPlatforms(List.of("LinkedIn"));
+        settings.setQueries(List.of("Java Developer"));
+        settings.setMaxJobsPerQuery(2);
+
+        when(crawlerService.crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 0, 2))
+                .thenReturn(new PlatformCrawlerService.CrawlSliceResult(2, 2, false, false));
+
+        orchestrator.runRoundRobinCrawl(context, settings, platformPages);
+
+        verify(crawlerService).crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 0, 2);
+        verify(crawlerService, never()).crawlPlatformQuerySlice(eq("Web Search"), any(), any(), any(), anyInt(), anyInt());
     }
 }

@@ -3,18 +3,22 @@ package com.autoapply.automation;
 import com.autoapply.ai.AiJobEvaluatorService;
 import com.autoapply.domain.postgres.entity.JobApplication;
 import com.autoapply.domain.postgres.entity.SearchSettings;
+import com.autoapply.domain.postgres.repository.JobApplicationRepository;
 import com.autoapply.service.BotLogService;
 import com.autoapply.service.ConfigurationService;
 import com.autoapply.service.JobApplicationService;
 import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Orchestrates the autonomous multi-platform job search & auto-apply bot.
@@ -26,6 +30,7 @@ public class BotOrchestratorService {
 
     private static final int SLICE_BATCH_SIZE = 2;
     private static final int MAX_PLATFORM_PAGES = 25;
+    private static final Pattern CAREER_URL_PATTERN = Pattern.compile("(?i)Career\\s+(?:Page|Link):\\s*(https?://\\S+)");
 
     private final ConcurrentLinkedQueue<JobApplication> approvedJobQueue = new ConcurrentLinkedQueue<>();
     private final ExecutorService singleApplyExecutor = Executors.newSingleThreadExecutor(
@@ -33,6 +38,7 @@ public class BotOrchestratorService {
     private final BotStateHolder stateHolder;
     private final ConfigurationService configurationService;
     private final JobApplicationService jobApplicationService;
+    private final JobApplicationRepository jobApplicationRepository;
     private final PlaywrightBrowserManager browserManager;
     private final PlatformCrawlerService crawlerService;
     private final FormAutofillerService autofillerService;
@@ -46,9 +52,24 @@ public class BotOrchestratorService {
             PlatformCrawlerService crawlerService,
             FormAutofillerService autofillerService,
             BotLogService botLogService) {
+        this(stateHolder, configurationService, jobApplicationService, null,
+                browserManager, crawlerService, autofillerService, botLogService);
+    }
+
+    @Autowired
+    public BotOrchestratorService(
+            BotStateHolder stateHolder,
+            ConfigurationService configurationService,
+            JobApplicationService jobApplicationService,
+            JobApplicationRepository jobApplicationRepository,
+            PlaywrightBrowserManager browserManager,
+            PlatformCrawlerService crawlerService,
+            FormAutofillerService autofillerService,
+            BotLogService botLogService) {
         this.stateHolder = stateHolder;
         this.configurationService = configurationService;
         this.jobApplicationService = jobApplicationService;
+        this.jobApplicationRepository = jobApplicationRepository;
         this.browserManager = browserManager;
         this.crawlerService = crawlerService;
         this.autofillerService = autofillerService;
@@ -294,10 +315,15 @@ public class BotOrchestratorService {
         }
 
         List<String> rotationPlatforms = new ArrayList<>(platformPages.keySet());
-        rotationPlatforms.add("Web Search");
+        boolean webSearchSelected = settings.getTargetPlatforms() != null
+                && settings.getTargetPlatforms().stream().anyMatch(p -> "Web Search".equalsIgnoreCase(p));
+        if (webSearchSelected && !rotationPlatforms.contains("Web Search")) {
+            rotationPlatforms.add("Web Search");
+        }
 
-        if (platformPages.isEmpty()) {
-            botLogService.warn("BOT", "All configured job portals require sign-in or verification — running Web Search only.");
+        if (rotationPlatforms.isEmpty()) {
+            botLogService.warn("BOT", "None of the selected job portals in Job Search Filters are signed in or ready.");
+            return new RunSummary(false, false, false, 0, 0, Set.of());
         } else {
             botLogService.info("BOT", "Round-robin rotation active across: " + String.join(" -> ", rotationPlatforms));
         }
@@ -470,26 +496,45 @@ public class BotOrchestratorService {
         }
     }
 
+    public List<Long> applySelectedJobsAsync(List<JobApplication> selectedJobs) {
+        if (selectedJobs == null || selectedJobs.isEmpty()) {
+            return List.of();
+        }
+        List<Long> queuedIds = new ArrayList<>();
+        for (JobApplication job : selectedJobs) {
+            if (job == null || "Applied".equalsIgnoreCase(job.getStatus())) {
+                continue;
+            }
+            if (job.getId() != null) {
+                jobApplicationService.updateStatus(
+                        job.getId(), "Applying", "Queued by user — trying all automated apply methods");
+                queuedIds.add(job.getId());
+            }
+            applySingleApprovedJobAsync(job);
+        }
+        return queuedIds;
+    }
+
     public void applySingleApprovedJobAsync(JobApplication job) {
         String sig = JobApplicationService.normalizeJobSignature(job.getCompany(), job.getTitle());
         boolean alreadyQueued = approvedJobQueue.stream().anyMatch(q ->
                 Objects.equals(q.getId(), job.getId())
                         || (!sig.isBlank() && sig.equals(JobApplicationService.normalizeJobSignature(q.getCompany(), q.getTitle()))));
         if (alreadyQueued) {
-            botLogService.info("APPLY", "Approved job '" + job.getTitle() + "' is already queued — preventing dual apply.");
+            botLogService.info("APPLY", "Selected job '" + job.getTitle() + "' is already queued — preventing dual apply.");
             return;
         }
 
         if (stateHolder.isBotRunning() && stateHolder.getActiveBrowserContext() != null) {
             approvedJobQueue.offer(job);
-            botLogService.info("APPLY", "Queued approved job '" + job.getTitle() + "' for active Playwright session.");
+            botLogService.info("APPLY", "Queued selected job '" + job.getTitle() + "' for active Playwright session.");
             return;
         }
 
         singleApplyExecutor.submit(() -> {
             if (stateHolder.isBotRunning() && stateHolder.getActiveBrowserContext() != null) {
                 approvedJobQueue.offer(job);
-                botLogService.info("APPLY", "Queued approved job '" + job.getTitle() + "' for active Playwright session.");
+                botLogService.info("APPLY", "Queued selected job '" + job.getTitle() + "' for active Playwright session.");
                 return;
             }
             try (Playwright playwright = Playwright.create();
@@ -502,56 +547,153 @@ public class BotOrchestratorService {
                     browserManager.closeAllTabsCleanly(standalone);
                 }
             } catch (Exception e) {
-                botLogService.error("APPLY", "Error in persistent single job apply: " + e.getMessage());
+                String errMsg = "Automated apply could not launch browser session (" + e.getMessage() + ") — queued for human intervention.";
+                botLogService.error("APPLY", errMsg);
+                escalateSelectedJobToHumanIntervention(job, errMsg);
             }
         });
     }
 
     private void processSingleApply(BrowserContext context, Page page, JobApplication job) {
-        botLogService.info("APPLY", "APPLYING APPROVED JOB: " + job.getTitle() + " at " + job.getCompany());
+        botLogService.info("APPLY", "APPLYING SELECTED JOB: " + job.getTitle() + " at " + job.getCompany());
         String targetUrl = JobApplicationService.canonicalizeUrl(job.getUrl());
         if (targetUrl.isBlank()) {
             targetUrl = job.getUrl();
         }
-        browserManager.gotoWithRetry(page, targetUrl, 2);
-        PlaywrightBrowserManager.sleepSeconds(3);
+        String extractedCareerUrl = extractCareerPageUrl(job.getDetail());
 
-        String platform = job.getPlatform();
-        boolean authReady = true;
-        if ("Naukri".equalsIgnoreCase(platform) && PlaywrightBrowserManager.isPlatformSignedOut(page, "Naukri")) {
-            authReady = browserManager.verifyNaukriAuth(page);
-        } else if ("Indeed".equalsIgnoreCase(platform) && PlaywrightBrowserManager.isPlatformSignedOut(page, "Indeed")) {
-            authReady = browserManager.verifyIndeedAuth(page);
-        } else if ("LinkedIn".equalsIgnoreCase(platform) && PlaywrightBrowserManager.isPlatformSignedOut(page, "LinkedIn")) {
-            authReady = browserManager.verifyLinkedInAuth(page);
-        }
+        try {
+            page = browserManager.ensureLivePage(context, page);
+            browserManager.gotoWithRetry(page, targetUrl, 2);
+            PlaywrightBrowserManager.sleepSeconds(3);
 
-        if (!authReady || PlaywrightBrowserManager.isHumanGatePresent(page)) {
-            String msg = "Manual sign-in or verification required before applying";
-            botLogService.warn("APPLY", "Skipped approved job '" + job.getTitle() + "' — " + msg + " on " + platform + ".");
-            jobApplicationService.updateStatus(job.getId(), "Approval Needed", msg);
-            botLogService.broadcastApplicationEvent("MANUAL_REQUIRED", platform, job.getTitle(), job.getCompany(), job.getMatchScore(), msg, job.getUrl());
-            return;
-        }
+            String platform = job.getPlatform();
+            boolean authReady = true;
+            if ("Naukri".equalsIgnoreCase(platform) && PlaywrightBrowserManager.isPlatformSignedOut(page, "Naukri")) {
+                authReady = browserManager.verifyNaukriAuth(page);
+            } else if ("Indeed".equalsIgnoreCase(platform) && PlaywrightBrowserManager.isPlatformSignedOut(page, "Indeed")) {
+                authReady = browserManager.verifyIndeedAuth(page);
+            } else if ("LinkedIn".equalsIgnoreCase(platform) && PlaywrightBrowserManager.isPlatformSignedOut(page, "LinkedIn")) {
+                authReady = browserManager.verifyLinkedInAuth(page);
+            }
 
-        AiJobEvaluatorService.JobEvaluationResult eval = new AiJobEvaluatorService.JobEvaluationResult(
-                job.getMatchScore() != null ? job.getMatchScore() : 75,
-                true,
-                job.getAiReason() != null && !job.getAiReason().isBlank() ? job.getAiReason() : "Approved from queue",
-                true,
-                "{}");
-        boolean applied = crawlerService.applyOnLoadedJobPage(
-                platform,
-                job.getTitle(),
-                job.getCompany(),
-                targetUrl,
-                eval,
-                page,
-                context,
-                job.getScreenshotPath(),
-                "");
-        if (applied) {
-            jobApplicationService.updateStatus(job.getId(), "Applied", "Submitted cleanly from Approval Queue");
+            if (!authReady || PlaywrightBrowserManager.isHumanGatePresent(page)) {
+                // Before escalating, if a direct external Career Page URL was extracted earlier, try applying there directly
+                if (!extractedCareerUrl.isBlank() && !extractedCareerUrl.equals(targetUrl)) {
+                    botLogService.info("APPLY", "Portal requires login — trying extracted external Career Page URL: " + extractedCareerUrl);
+                    AiJobEvaluatorService.JobEvaluationResult eval = new AiJobEvaluatorService.JobEvaluationResult(
+                            job.getMatchScore() != null ? job.getMatchScore() : 75, true,
+                            job.getAiReason() != null ? job.getAiReason() : "Selected for apply", true, "{}");
+                    boolean careerApplied = crawlerService.attemptExternalUrlFallback(
+                            platform, job.getTitle(), job.getCompany(), targetUrl, extractedCareerUrl,
+                            eval, page, context, job.getScreenshotPath());
+                    if (careerApplied) {
+                        if (job.getId() != null) {
+                            jobApplicationService.updateStatus(job.getId(), "Applied", "Submitted cleanly via external career page fallback");
+                        }
+                        return;
+                    }
+                }
+                String msg = "Manual sign-in or verification required before applying on " + platform + ".";
+                botLogService.warn("APPLY", "Escalating selected job '" + job.getTitle() + "' for human intervention: " + msg);
+                escalateSelectedJobToHumanIntervention(job, msg);
+                return;
+            }
+
+            AiJobEvaluatorService.JobEvaluationResult eval = new AiJobEvaluatorService.JobEvaluationResult(
+                    job.getMatchScore() != null ? job.getMatchScore() : 75,
+                    true,
+                    job.getAiReason() != null && !job.getAiReason().isBlank() ? job.getAiReason() : "Selected by user",
+                    true,
+                    "{}");
+
+            boolean applied = crawlerService.applyOnLoadedJobPage(
+                    platform,
+                    job.getTitle(),
+                    job.getCompany(),
+                    targetUrl,
+                    eval,
+                    page,
+                    context,
+                    job.getScreenshotPath(),
+                    "");
+
+            if (!applied && !extractedCareerUrl.isBlank() && !extractedCareerUrl.equals(targetUrl) && !isAlreadyAppliedInDb(job.getId())) {
+                botLogService.info("APPLY", "Primary path incomplete — trying extracted Career Page fallback (" + extractedCareerUrl + ")...");
+                page = browserManager.ensureLivePage(context, page);
+                applied = crawlerService.attemptExternalUrlFallback(
+                        platform,
+                        job.getTitle(),
+                        job.getCompany(),
+                        targetUrl,
+                        extractedCareerUrl,
+                        eval,
+                        page,
+                        context,
+                        job.getScreenshotPath());
+            }
+
+            if (applied) {
+                if (job.getId() != null) {
+                    jobApplicationService.updateStatus(job.getId(), "Applied", "Submitted cleanly from selected apply queue");
+                }
+                return;
+            }
+
+            if (!isAlreadyAppliedInDb(job.getId())) {
+                String fallbackMsg = "All automated apply paths (portal & career site) could not complete submission — human intervention required.";
+                escalateSelectedJobToHumanIntervention(job, fallbackMsg);
+            }
+        } catch (Exception e) {
+            String errMsg = "Automated apply attempt failed (" + e.getMessage() + ") — queued for human intervention.";
+            botLogService.warn("APPLY", errMsg);
+            escalateSelectedJobToHumanIntervention(job, errMsg);
         }
+    }
+
+    private boolean isAlreadyAppliedInDb(Long jobId) {
+        if (jobId == null || jobApplicationRepository == null) {
+            return false;
+        }
+        return jobApplicationRepository.findById(jobId)
+                .map(j -> "Applied".equalsIgnoreCase(j.getStatus()))
+                .orElse(false);
+    }
+
+    private void escalateSelectedJobToHumanIntervention(JobApplication job, String reason) {
+        String existingDetail = "";
+        if (job.getId() != null && jobApplicationRepository != null) {
+            Optional<JobApplication> fresh = jobApplicationRepository.findById(job.getId());
+            if (fresh.isPresent()) {
+                if ("Approval Needed".equalsIgnoreCase(fresh.get().getStatus())
+                        && fresh.get().getDetail() != null && !fresh.get().getDetail().isBlank()) {
+                    // Keep specific form/login doubt message if already captured by FormAutofiller/Crawler
+                    botLogService.broadcastApplicationEvent("MANUAL_REQUIRED", job.getPlatform(), job.getTitle(), job.getCompany(), job.getMatchScore(), fresh.get().getDetail(), job.getUrl());
+                    return;
+                }
+                existingDetail = fresh.get().getDetail() != null ? fresh.get().getDetail() : "";
+            }
+        }
+        String career = extractCareerPageUrl(existingDetail.isBlank() ? job.getDetail() : existingDetail);
+        String finalDetail = !career.isBlank()
+                ? reason + " | Career Page: " + career
+                : reason;
+        if (job.getId() != null) {
+            jobApplicationService.updateStatus(job.getId(), "Approval Needed", finalDetail);
+        } else {
+            jobApplicationService.saveOrUpdate(
+                    job.getUrl(), job.getTitle(), job.getCompany(), job.getPlatform(),
+                    "Approval Needed", finalDetail, job.getMatchScore(), job.getAiReason(),
+                    "manual_intervention", job.getScreenshotPath());
+        }
+        botLogService.broadcastApplicationEvent("MANUAL_REQUIRED", job.getPlatform(), job.getTitle(), job.getCompany(), job.getMatchScore(), finalDetail, job.getUrl());
+    }
+
+    private static String extractCareerPageUrl(String detail) {
+        if (detail == null || detail.isBlank()) {
+            return "";
+        }
+        Matcher m = CAREER_URL_PATTERN.matcher(detail);
+        return m.find() ? m.group(1).trim() : "";
     }
 }

@@ -195,19 +195,89 @@ public class ConfigurationService {
             if (valueObj instanceof List<?> list) {
                 for (Object item : list) {
                     String q = String.valueOf(item).trim();
-                    if (!q.isBlank() && !queries.contains(q)) {
+                    if (!q.isBlank() && queries.stream().noneMatch(e -> e.equalsIgnoreCase(q))) {
                         queries.add(q);
                     }
                 }
             } else {
                 String q = String.valueOf(valueObj).trim();
-                if (!q.isBlank() && !queries.contains(q)) {
+                if (!q.isBlank() && queries.stream().noneMatch(e -> e.equalsIgnoreCase(q))) {
                     queries.add(q);
                 }
             }
             settings.setQueries(queries);
             settingsRepository.save(settings);
             return "Added target job query: " + valueObj;
+        }
+
+        if ("remove_query".equals(type) && valueObj != null) {
+            SearchSettings settings = getOrCreateSettings();
+            String target = String.valueOf(valueObj).trim();
+            List<String> updated = settings.getQueries().stream()
+                    .filter(q -> q != null && !q.trim().equalsIgnoreCase(target))
+                    .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+            settings.setQueries(updated);
+            settingsRepository.save(settings);
+            return "Removed target job query: " + target;
+        }
+
+        if ("add_skip_keyword".equals(type) && valueObj != null) {
+            SearchSettings settings = getOrCreateSettings();
+            List<String> skips = new ArrayList<>(settings.getSkipKeywords());
+            String kw = String.valueOf(valueObj).trim();
+            if (!kw.isBlank() && skips.stream().noneMatch(k -> k.equalsIgnoreCase(kw))) {
+                skips.add(kw);
+                settings.setSkipKeywords(skips);
+                settingsRepository.save(settings);
+                return "Added excluded keyword: " + kw;
+            }
+            return null;
+        }
+
+        if ("add_location".equals(type) && valueObj != null) {
+            SearchSettings settings = getOrCreateSettings();
+            List<String> locs = new ArrayList<>(settings.getPreferredLocations());
+            String loc = String.valueOf(valueObj).trim();
+            if (!loc.isBlank()) {
+                if (locs.stream().noneMatch(l -> l.equalsIgnoreCase(loc))) {
+                    locs.add(loc);
+                }
+                settings.setPreferredLocations(locs);
+                settings.setLocationScope("Custom Cities & States");
+                settingsRepository.save(settings);
+                return "Updated target locations with: " + loc;
+            }
+            return null;
+        }
+
+        if ("set_experience_level".equals(type) && valueObj != null) {
+            SearchSettings settings = getOrCreateSettings();
+            String exp = String.valueOf(valueObj).trim();
+            if (List.of("All", "Fresher", "Mid", "Senior").contains(exp)) {
+                settings.setExperienceLevel(exp);
+                settingsRepository.save(settings);
+                return "Set experience level filter to: " + exp;
+            }
+            return null;
+        }
+
+        if ("set_platforms".equals(type) && valueObj instanceof List<?> list) {
+            SearchSettings settings = getOrCreateSettings();
+            List<String> next = new ArrayList<>();
+            for (Object item : list) {
+                String plat = String.valueOf(item).trim();
+                for (String allowed : List.of("Indeed", "Naukri", "LinkedIn", "Web Search")) {
+                    if (allowed.equalsIgnoreCase(plat) && !next.contains(allowed)) {
+                        next.add(allowed);
+                    }
+                }
+            }
+            if (!next.isEmpty()) {
+                settings.setTargetPlatforms(next);
+                settingsRepository.save(settings);
+                return "Updated enabled platforms: " + String.join(", ", next);
+            }
+            return null;
         }
 
         if ("update_qa_vault".equals(type) && valueObj != null) {

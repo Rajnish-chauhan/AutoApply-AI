@@ -21,6 +21,7 @@ export const jobsApi = {
   markSuggestionApplied: (id) => api.post(`/jobs/suggestions/${id}/mark-applied`).then((r) => r.data),
   getApprovals: () => api.get('/jobs/approvals').then((r) => r.data),
   approveJob: (id) => api.post(`/jobs/approvals/${id}/approve`).then((r) => r.data),
+  applySelected: (jobIds) => api.post('/jobs/apply-selected', { jobIds }).then((r) => r.data),
   rejectJob: (id) => api.post(`/jobs/approvals/${id}/reject`).then((r) => r.data),
   scanStatuses: () => api.post('/jobs/tracker/scan').then((r) => r.data),
   exportCsvUrl: '/api/jobs/export/csv',

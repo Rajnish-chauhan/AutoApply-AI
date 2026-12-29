@@ -117,13 +117,14 @@ public class FormAutofillerService {
     private static final String MODAL_CONTAINER_SELECTOR =
             "dialog:visible, [data-testid='dialog']:visible, [role='dialog']:visible, " +
                     "div.jobs-easy-apply-modal:visible, div[data-test-modal-id='easy-apply-modal']:visible, " +
-                    "div.artdeco-modal:visible";
+                    "div.artdeco-modal:visible, div.chatbot_Drawer:visible, div[class*='chatbot_Drawer' i]:visible";
 
     private static final String SUBMIT_BUTTON_SELECTOR =
             "button[aria-label='Submit application']:visible, button[data-easy-apply-submit-button]:visible, " +
                     "button[data-live-test-easy-apply-submit-button]:visible, button[aria-label*='Submit' i]:visible, " +
                     "button:visible:has-text('Submit application'), button:visible:has-text('Submit your application'), " +
-                    "button:visible:has-text('Save and Apply'), button:visible:has-text('Submit'), " +
+                    "button:visible:has-text('Save and Apply'), button:visible:has-text('Complete Application'), " +
+                    "button:visible:has-text('Apply Now'), button:visible:has-text('Submit'), " +
                     "input[type='submit']:visible, button:visible:has-text('Send application')";
 
     private static final String NEXT_BUTTON_SELECTOR =
@@ -149,6 +150,12 @@ public class FormAutofillerService {
         try {
             if (page == null || page.isClosed()) {
                 return new AutofillOutcome(false, false, filledCount, doubtCount, "Form tab closed");
+            }
+
+            Optional<AutofillOutcome> chatbotOutcome = handleNaukriChatbotIfPresent(
+                    page, profile, jobTitle, company, platform);
+            if (chatbotOutcome.isPresent()) {
+                return chatbotOutcome.get();
             }
 
             for (int step = 0; step < maxSteps; step++) {
@@ -512,7 +519,9 @@ public class FormAutofillerService {
                         nextBtn.first().scrollIntoViewIfNeeded();
                         nextBtn.first().click();
                         waitForStepTransition(page, beforeSig);
-                        if (recoverInvalidNumericFields(page)) {
+                        boolean recoveredAny = recoverInvalidNumericFields(page)
+                                || attemptValidationErrorRecovery(page, profile, jobTitle, company, pageContext);
+                        if (recoveredAny) {
                             Locator retryNext = queryInScope(page, resolveFormScope(page), NEXT_BUTTON_SELECTOR);
                             if (retryNext.count() > 0) {
                                 retryNext.first().scrollIntoViewIfNeeded();
@@ -526,12 +535,29 @@ public class FormAutofillerService {
                         }
                         String afterSig = extractStepSignature(page, resolveFormScope(page));
                         if (!afterSig.isBlank() && afterSig.equals(beforeSig)) {
+                            attemptValidationErrorRecovery(page, profile, jobTitle, company, pageContext);
+                            Locator retryAfterRepair = queryInScope(page, resolveFormScope(page), NEXT_BUTTON_SELECTOR);
+                            if (retryAfterRepair.count() > 0) {
+                                retryAfterRepair.first().scrollIntoViewIfNeeded();
+                                retryAfterRepair.first().click();
+                                waitForStepTransition(page, beforeSig);
+                            }
+                            if (isApplicationConfirmed(page)) {
+                                botLogService.info("AUTOFILL", "Application confirmation detected after validation repair (" + filledCount + " filled).");
+                                return new AutofillOutcome(true, false, filledCount, 0, "Submitted cleanly");
+                            }
+                            afterSig = extractStepSignature(page, resolveFormScope(page));
+                        }
+                        if (!afterSig.isBlank() && afterSig.equals(beforeSig)) {
                             sameStepAttempts++;
                             if (!lastStepSignature.equals(afterSig)) {
                                 lastStepSignature = afterSig;
                             }
                             if (sameStepAttempts >= 2) {
-                                String stuckMsg = "Form validation blocked advancing step (required field missing or invalid input).";
+                                String errorHint = extractVisibleValidationSummary(page, resolveFormScope(page));
+                                String stuckMsg = errorHint.isBlank()
+                                        ? "Form validation blocked advancing step (required field missing or invalid input)."
+                                        : "Form validation blocked step: " + errorHint;
                                 addHumanInterventionDoubt(stuckMsg, jobTitle, company, jobUrl, platform);
                                 return new AutofillOutcome(false, true, filledCount, Math.max(doubtCount, 1), stuckMsg);
                             }
@@ -619,6 +645,11 @@ public class FormAutofillerService {
                 PlaywrightBrowserManager.sleepSeconds(2);
                 continue;
             }
+            if (attempt == 0 && attemptValidationErrorRecovery(page, configurationService.getOrCreateProfile(), jobTitle, company, extractPageContext(page))) {
+                botLogService.info("AUTOFILL", "Repaired validation error after Submit click — retrying Submit...");
+                PlaywrightBrowserManager.sleepSeconds(1);
+                continue;
+            }
             break;
         }
 
@@ -687,11 +718,258 @@ public class FormAutofillerService {
                 || lower.contains("your application was sent")
                 || lower.contains("application submitted")
                 || lower.contains("application sent")
+                || lower.contains("application received")
+                || lower.contains("we have received your application")
                 || lower.contains("thank you for applying")
                 || lower.contains("thanks for applying")
                 || lower.contains("successfully applied")
                 || lower.contains("you have applied")
-                || lower.contains("you've applied");
+                || lower.contains("you've applied")
+                || lower.contains("already applied");
+    }
+
+    Optional<AutofillOutcome> handleNaukriChatbotIfPresent(
+            Page page,
+            CandidateProfile profile,
+            String jobTitle,
+            String company,
+            String platform) {
+        if (page == null || page.isClosed() || !"Naukri".equalsIgnoreCase(platform)) {
+            return Optional.empty();
+        }
+        try {
+            Locator drawer = page.locator("div.chatbot_Drawer:visible, div[class*='chatbot_Drawer' i]:visible, div[class*='chatbot' i]:visible");
+            if (drawer.count() == 0) {
+                return Optional.empty();
+            }
+            botLogService.info("AUTOFILL", "Naukri questionnaire chatbot drawer detected — answering step-by-step...");
+            Locator bot = drawer.first();
+            int filled = 0;
+            for (int turn = 0; turn < 10; turn++) {
+                if (page.isClosed() || isApplicationConfirmed(page) || drawer.count() == 0) {
+                    return Optional.of(new AutofillOutcome(true, false, filled, 0, "Submitted via Naukri chatbot"));
+                }
+                String rawDrawerText = "";
+                try {
+                    rawDrawerText = bot.innerText();
+                } catch (Exception ignored) {
+                }
+                final String drawerText = rawDrawerText;
+                if (isConfirmationBody(drawerText)) {
+                    return Optional.of(new AutofillOutcome(true, false, filled, 0, "Submitted via Naukri chatbot"));
+                }
+
+                final String promptQuestion = extractChatbotLastQuestion(bot, drawerText);
+                Locator chips = bot.locator(
+                        "input[type='radio']:visible, .ssrc__label:visible, [class*='chip' i]:visible, " +
+                                "li[role='option']:visible, .chatbot_Chip:visible");
+                if (chips.count() > 0 && !promptQuestion.isBlank()) {
+                    List<String> optLabels = new ArrayList<>();
+                    List<Locator> chipList = chips.all();
+                    for (Locator c : chipList) {
+                        String t = extractOptionLabel(c, page);
+                        if (!t.isBlank()) {
+                            optLabels.add(t);
+                        }
+                    }
+                    if (!optLabels.isEmpty()) {
+                        Optional<String> answer = matchVault(promptQuestion, profile)
+                                .or(() -> aiFormAnswerService.answerFormQuestion(
+                                        promptQuestion + " Options: [" + String.join(", ", optLabels) + "]. Reply ONLY with exact chosen option.",
+                                        jobTitle, company, drawerText));
+                        int idx = answer.map(a -> findBestOptionIndex(optLabels, a)).orElse(0);
+                        if (idx < 0) idx = 0;
+                        selectRadioOrCheckbox(chipList.get(Math.min(idx, chipList.size() - 1)));
+                        filled++;
+                    }
+                } else {
+                    Locator textInput = bot.locator("input[type='text']:visible, input[type='number']:visible, input:not([type]):visible, textarea:visible");
+                    if (textInput.count() > 0) {
+                        String q = promptQuestion.isBlank() ? getFieldLabel(textInput.first(), page) : promptQuestion;
+                        Optional<String> answer = resolveFresherTopicExperienceYears(q, profile)
+                                .or(() -> matchVault(q, profile))
+                                .or(() -> aiFormAnswerService.answerFormQuestion(q, jobTitle, company, drawerText));
+                        if (answer.isPresent()) {
+                            textInput.first().fill(clampAnswerForField(textInput.first(), q, answer.get(), profile));
+                            filled++;
+                        }
+                    }
+                }
+
+                Locator saveBtn = bot.locator(
+                        "button.sendMsg:visible, div.sendMsg:visible, div.chatbot_SendMessage:visible, " +
+                                "button:visible:has-text('Save'), button:visible:has-text('Submit'), button:visible:has-text('Send')");
+                if (saveBtn.count() > 0) {
+                    saveBtn.first().click();
+                    Thread.sleep(1500);
+                } else {
+                    break;
+                }
+            }
+            if (isApplicationConfirmed(page) || drawer.count() == 0) {
+                return Optional.of(new AutofillOutcome(true, false, filled, 0, "Submitted via Naukri chatbot"));
+            }
+        } catch (Exception ignored) {
+        }
+        return Optional.empty();
+    }
+
+    private String extractChatbotLastQuestion(Locator bot, String fallbackText) {
+        try {
+            Locator msgs = bot.locator(".botMsg:visible, [class*='botMsg' i]:visible, li.botItem:visible");
+            if (msgs.count() > 0) {
+                String txt = msgs.last().innerText();
+                if (txt != null && !txt.isBlank()) {
+                    return txt.replaceAll("\\s+", " ").trim();
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        if (fallbackText != null && !fallbackText.isBlank()) {
+            String[] lines = fallbackText.split("\\R");
+            for (int i = lines.length - 1; i >= 0; i--) {
+                String line = lines[i].trim();
+                if (line.length() > 3 && !line.equalsIgnoreCase("save") && !line.equalsIgnoreCase("submit")) {
+                    return line;
+                }
+            }
+        }
+        return "";
+    }
+
+    private String extractVisibleValidationSummary(Page page, Locator scope) {
+        try {
+            Locator errs = queryInScope(page, scope,
+                    ".artdeco-inline-feedback--error:visible, [role='alert']:visible, .fb-dash-form-element__error:visible, [class*='error-message' i]:visible");
+            if (errs.count() > 0) {
+                String t = errs.first().innerText();
+                if (t != null && !t.isBlank()) {
+                    String collapsed = t.replaceAll("\\s+", " ").trim();
+                    return collapsed.length() > 140 ? collapsed.substring(0, 140) : collapsed;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
+    }
+
+    private boolean attemptValidationErrorRecovery(
+            Page page,
+            CandidateProfile profile,
+            String jobTitle,
+            String company,
+            String pageContext) {
+        if (page == null || page.isClosed()) {
+            return false;
+        }
+        boolean recovered = false;
+        Locator scope = resolveFormScope(page);
+        try {
+            // 1. Repair invalid text/number/location inputs using exact portal validation feedback
+            Locator invalidInputs = queryInScope(page, scope,
+                    "input[aria-invalid='true']:visible, textarea[aria-invalid='true']:visible");
+            for (Locator field : invalidInputs.all()) {
+                try {
+                    String label = getFieldLabel(field, page);
+                    if (label.isBlank() || isNavigationSearchInput(field, label)) {
+                        continue;
+                    }
+                    String currentVal = "";
+                    try {
+                        currentVal = field.inputValue();
+                    } catch (Exception ignored) {
+                    }
+                    String errText = extractNearestFieldError(field);
+                    if ((label.toLowerCase().contains("city") || label.toLowerCase().contains("location"))
+                            && resumeParserService != null) {
+                        String fullLoc = resumeParserService.extractCandidateLocationFromResume();
+                        if (fullLoc != null && !fullLoc.isBlank()) {
+                            fillTextInputWithAutocomplete(field, page, fullLoc);
+                            botLogService.info("AUTOFILL", "Recovered location typeahead '" + label + "' -> '" + fullLoc + "'");
+                            recovered = true;
+                            continue;
+                        }
+                    }
+                    String repairPrompt = "Previous value '" + currentVal + "' for '" + label
+                            + "' failed portal validation with error: '" + errText
+                            + "'. Provide ONLY a valid corrected answer fitting this format.";
+                    Optional<String> repaired = resolveFresherTopicExperienceYears(label, profile)
+                            .or(() -> aiFormAnswerService.answerFormQuestion(repairPrompt, jobTitle, company, pageContext));
+                    if (repaired.isPresent()) {
+                        String nextVal = clampAnswerForField(field, label, repaired.get(), profile);
+                        fillTextInputWithAutocomplete(field, page, nextVal);
+                        botLogService.info("AUTOFILL", "Validation recovery updated '" + label + "' -> '" + nextVal + "'");
+                        recovered = true;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+
+            // 2. Force-fill any unanswered radio/checkbox groups displaying required errors
+            for (Locator group : queryInScope(page, scope, "fieldset:visible, div[role='radiogroup']:visible, div[role='group']:visible").all()) {
+                try {
+                    if (isRadioGroupAlreadyChecked(group) || !isGroupRequiredError(group)) {
+                        continue;
+                    }
+                    List<Locator> options = resolveGroupOptions(group);
+                    if (options.isEmpty()) {
+                        continue;
+                    }
+                    List<String> optionLabels = new ArrayList<>();
+                    for (Locator opt : options) {
+                        String l = extractOptionLabel(opt, page);
+                        optionLabels.add(l.isBlank() ? "Unknown" : l);
+                    }
+                    String q = extractGroupQuestion(group, page, options, optionLabels);
+                    Optional<String> ans = matchVault(q, profile).or(() -> aiFormAnswerService.answerFormQuestion(
+                            (q.isBlank() ? "Select valid option" : q) + " Options: [" + String.join(", ", optionLabels) + "].",
+                            jobTitle, company, pageContext));
+                    if (ans.isPresent() && trySelectMatchingOption(options, optionLabels, ans.get(), q)) {
+                        recovered = true;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+
+            // 3. Check any unchecked required consent / confirmation checkbox that blocked submit
+            for (Locator cb : queryInScope(page, scope, "input[type='checkbox']:visible").all()) {
+                try {
+                    if (cb.isChecked()) {
+                        continue;
+                    }
+                    String label = getFieldLabel(cb, page);
+                    if (label.isBlank() || label.toLowerCase().contains("follow ")) {
+                        continue;
+                    }
+                    if ("true".equalsIgnoreCase(cb.getAttribute("aria-invalid"))
+                            || isRequiredField(cb, label)
+                            || label.toLowerCase().contains("agree")
+                            || label.toLowerCase().contains("consent")
+                            || label.toLowerCase().contains("confirm")
+                            || label.toLowerCase().contains("terms")) {
+                        selectRadioOrCheckbox(cb);
+                        recovered = true;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return recovered;
+    }
+
+    private String extractNearestFieldError(Locator field) {
+        try {
+            Object err = field.evaluate("el => {" +
+                    "const box = el.closest('[class*=\"Question\"], .ia-Questions-item, .fb-dash-form-element, [data-test-form-element], fieldset, div') || el.parentElement;" +
+                    "if (!box) return '';" +
+                    "const e = box.querySelector('[role=\"alert\"], .artdeco-inline-feedback--error, [class*=\"error\" i]');" +
+                    "return e ? (e.innerText || '') : '';" +
+                    "}");
+            return err != null ? err.toString().replaceAll("\\s+", " ").trim() : "";
+        } catch (Exception ignored) {
+            return "";
+        }
     }
 
     private void dismissTransientToasts(Page page) {

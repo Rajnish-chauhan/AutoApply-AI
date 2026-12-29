@@ -173,9 +173,34 @@ public class JobApplicationController {
     public Map<String, Object> approveJob(@PathVariable Long id) {
         JobApplication job = jobApplicationRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Approval item not found: " + id));
-        jobApplicationService.updateStatus(id, "Manual Approval Apply", "Approved by user - applying in background");
-        botOrchestratorService.applySingleApprovedJobAsync(job);
-        return Map.of("approved", true, "jobId", id, "message", "Applying to approved job in background...");
+        List<Long> queued = botOrchestratorService.applySelectedJobsAsync(List.of(job));
+        return Map.of(
+                "approved", !queued.isEmpty(),
+                "queued", queued.size(),
+                "jobId", id,
+                "message", "Applying to selected job via all automated paths (fallback to human intervention if blocked)...");
+    }
+
+    @PostMapping("/apply-selected")
+    public Map<String, Object> applySelectedJobs(@RequestBody ApplySelectedRequest request) {
+        List<Long> ids = request != null && request.jobIds() != null ? request.jobIds() : List.of();
+        if (ids.isEmpty()) {
+            return Map.of("queued", 0, "skippedAlreadyApplied", 0, "jobIds", List.of(), "message", "No jobs selected.");
+        }
+        List<JobApplication> found = jobApplicationRepository.findAllById(ids);
+        long alreadyApplied = found.stream().filter(j -> "Applied".equalsIgnoreCase(j.getStatus())).count();
+        List<Long> queuedIds = botOrchestratorService.applySelectedJobsAsync(found);
+        return Map.of(
+                "queued", queuedIds.size(),
+                "skippedAlreadyApplied", alreadyApplied,
+                "jobIds", queuedIds,
+                "message", queuedIds.isEmpty()
+                        ? "No eligible pending jobs selected."
+                        : "Queued " + queuedIds.size() + " selected job(s) for multi-strategy apply."
+        );
+    }
+
+    public record ApplySelectedRequest(List<Long> jobIds) {
     }
 
     @PostMapping("/approvals/{id}/reject")
