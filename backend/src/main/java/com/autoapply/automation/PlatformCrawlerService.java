@@ -765,7 +765,7 @@ public class PlatformCrawlerService {
             if (!loc.isBlank()) {
                 url.append("&l=").append(locationService.getLocationSearchTerm(loc).replace(" ", "+"));
             }
-            url.append("&fromage=7");
+            url.append("&fromage=2");
             if ("Fresher".equalsIgnoreCase(settings.getExperienceLevel())) url.append("&explvl=ENTRY_LEVEL");
             else if ("Mid".equalsIgnoreCase(settings.getExperienceLevel())) url.append("&explvl=MID_LEVEL");
             else if ("Senior".equalsIgnoreCase(settings.getExperienceLevel())) url.append("&explvl=SENIOR_LEVEL");
@@ -855,7 +855,7 @@ public class PlatformCrawlerService {
             if (pageNum > 0) {
                 url.append("-").append(pageNum + 1);
             }
-            url.append("?src=discovery");
+            url.append("?src=discovery&jobAge=2");
             if ("Fresher".equalsIgnoreCase(settings.getExperienceLevel())) url.append("&experience=0");
             else if ("Mid".equalsIgnoreCase(settings.getExperienceLevel())) url.append("&experience=3");
             else if ("Senior".equalsIgnoreCase(settings.getExperienceLevel())) url.append("&experience=7");
@@ -935,8 +935,8 @@ public class PlatformCrawlerService {
 
             String qEncoded = locationService.encodeQueryForUrl(query, "linkedin");
             String searchLoc = !loc.isBlank() ? locationService.getLocationSearchTerm(loc) : "India";
-            String urlEasyApply = buildLinkedInSearchUrl(qEncoded, searchLoc, settings, pageNum, false, true);
-            String urlBroad = buildLinkedInSearchUrl(qEncoded, searchLoc, settings, pageNum, false, false);
+            String urlEasyApply = buildLinkedInSearchUrl(qEncoded, searchLoc, settings, pageNum, true, true);
+            String urlBroad = buildLinkedInSearchUrl(qEncoded, searchLoc, settings, pageNum, true, false);
 
             botLogService.info("LINKEDIN", "Searching Easy Apply jobs for '" + query + "' (Page " + (pageNum + 1) + ")...");
             if (!navigateAndHydrateLinkedInSearch(page, urlEasyApply)) {
@@ -1163,7 +1163,7 @@ public class PlatformCrawlerService {
                 .append(qEncoded)
                 .append("&location=").append(searchLoc.replace(" ", "%20"));
         if (recentOnly) {
-            url.append("&f_TPR=r604800");
+            url.append("&f_TPR=r172800");
         }
         if (easyApplyOnly) {
             url.append("&f_AL=true");

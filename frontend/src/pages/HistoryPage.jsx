@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, Radar, Download, Search, ExternalLink, ClipboardList, FileText } from 'lucide-react';
+import { RefreshCw, Radar, Search, ExternalLink, ClipboardList, FileText } from 'lucide-react';
 import { jobsApi } from '../api/client';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { Button } from '../components/ui/Button';
@@ -101,13 +101,6 @@ export function HistoryPage() {
             <Radar className="w-3.5 h-3.5" />
             Scan Statuses
           </Button>
-          <a
-            href={jobsApi.getExportCsvUrl(statusFilter, search)}
-            className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 text-xs font-medium transition-colors"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Export CSV
-          </a>
           <a
             href={jobsApi.getExportPdfUrl(statusFilter, search)}
             className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md bg-zinc-900 text-zinc-50 hover:bg-zinc-800 dark:bg-zinc-50 dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-colors"

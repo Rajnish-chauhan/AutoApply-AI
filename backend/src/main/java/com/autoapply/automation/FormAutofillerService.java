@@ -165,6 +165,7 @@ public class FormAutofillerService {
 
                 Locator scope = resolveFormScope(page);
                 String pageContext = extractPageContext(page);
+                boolean explicitRequiredOnly = stepHasExplicitRequiredIndicators(page, scope);
 
                 // 1. Visible text inputs
                 List<Locator> textInputs = queryInScope(page, scope,
@@ -174,17 +175,33 @@ public class FormAutofillerService {
 
                 for (Locator field : textInputs) {
                     try {
-                        String current = field.inputValue();
-                        if (current != null && !current.isBlank()) {
-                            continue;
-                        }
                         String label = getFieldLabel(field, page);
                         if (label.isBlank() || isNavigationSearchInput(field, label)) {
                             continue;
                         }
                         String lowerLbl = label.toLowerCase();
                         boolean required = isRequiredField(field, label);
+                        if (explicitRequiredOnly && !required) {
+                            continue;
+                        }
                         if (!required && (lowerLbl.equals("photo") || lowerLbl.contains("profile photo") || lowerLbl.contains("headshot"))) {
+                            continue;
+                        }
+
+                        String current = field.inputValue();
+                        boolean hasInvalidPreFill = isCandidateFresher(profile)
+                                && isTopicYearsExperienceQuestion(lowerLbl)
+                                && current != null && current.trim().matches("\\d+(?:\\.\\d+)?")
+                                && Double.parseDouble(current.trim()) > 1.0;
+                        if (current != null && !current.isBlank() && !hasInvalidPreFill) {
+                            continue;
+                        }
+
+                        Optional<String> deterministicTopicYears = resolveFresherTopicExperienceYears(label, profile);
+                        if (deterministicTopicYears.isPresent()) {
+                            fillTextInputWithAutocomplete(field, page, deterministicTopicYears.get());
+                            botLogService.info("AUTOFILL", "Matched fresher experience '" + label + "' -> '" + deterministicTopicYears.get() + "'");
+                            filledCount++;
                             continue;
                         }
 
@@ -201,9 +218,7 @@ public class FormAutofillerService {
 
                         Optional<String> aiAnswer = aiFormAnswerService.answerFormQuestion(label, jobTitle, company, pageContext);
                         if (aiAnswer.isPresent()) {
-                            String toFill = isNumericInputField(field, label)
-                                    ? toNumericString(aiAnswer.get())
-                                    : aiAnswer.get();
+                            String toFill = clampAnswerForField(field, label, aiAnswer.get(), profile);
                             fillTextInputWithAutocomplete(field, page, toFill);
                             botLogService.info("AUTOFILL", "AI-filled '" + label + "' -> '" + toFill + "'");
                             filledCount++;
@@ -231,6 +246,17 @@ public class FormAutofillerService {
                             continue;
                         }
                         boolean required = isRequiredField(ta, label);
+                        if (explicitRequiredOnly && !required) {
+                            continue;
+                        }
+
+                        Optional<String> deterministicTopicYears = resolveFresherTopicExperienceYears(label, profile);
+                        if (deterministicTopicYears.isPresent()) {
+                            ta.fill(deterministicTopicYears.get());
+                            botLogService.info("AUTOFILL", "Matched fresher textarea '" + label + "' -> '" + deterministicTopicYears.get() + "'");
+                            filledCount++;
+                            continue;
+                        }
 
                         Optional<String> vaultAnswer = matchVault(label, profile);
                         if (vaultAnswer.isPresent()) {
@@ -242,7 +268,8 @@ public class FormAutofillerService {
 
                         Optional<String> aiAnswer = aiFormAnswerService.answerFormQuestion(label, jobTitle, company, pageContext);
                         if (aiAnswer.isPresent()) {
-                            ta.fill(aiAnswer.get());
+                            String toFill = clampAnswerForField(ta, label, aiAnswer.get(), profile);
+                            ta.fill(toFill);
                             botLogService.info("AUTOFILL", "AI-filled textarea '" + label + "'");
                             filledCount++;
                         } else if (required) {
@@ -259,6 +286,10 @@ public class FormAutofillerService {
                     try {
                         String label = getFieldLabel(sel, page);
                         if (label.isBlank() || isNavigationSearchInput(sel, label)) {
+                            continue;
+                        }
+                        boolean required = isRequiredField(sel, label);
+                        if (explicitRequiredOnly && !required) {
                             continue;
                         }
                         String currentSelVal = "";
@@ -349,6 +380,10 @@ public class FormAutofillerService {
                         if (question.isBlank()) {
                             continue;
                         }
+                        boolean required = isRequiredField(group, question) || isGroupRequiredError(group);
+                        if (explicitRequiredOnly && !required) {
+                            continue;
+                        }
 
                         boolean selected = false;
                         Optional<String> vaultAnswer = matchVault(question, profile);
@@ -394,12 +429,16 @@ public class FormAutofillerService {
                         if (lower.contains("follow ")) {
                             continue;
                         }
+                        boolean required = isRequiredField(cb, label);
+                        if (explicitRequiredOnly && !required) {
+                            continue;
+                        }
                         Optional<String> vaultAns = matchVault(label, profile);
                         if (vaultAns.isPresent() && "yes".equalsIgnoreCase(vaultAns.get())) {
                             selectRadioOrCheckbox(cb);
                             botLogService.info("AUTOFILL", "Checked consent box '" + label + "'");
                             filledCount++;
-                        } else if (isRequiredField(cb, label)) {
+                        } else if (required) {
                             Optional<String> aiAns = aiFormAnswerService.answerFormQuestion(
                                     label + " (Should this checkbox be checked? Answer Yes or No)", jobTitle, company, pageContext);
                             if (aiAns.isPresent() && aiAns.get().toLowerCase().contains("yes")) {
@@ -411,9 +450,9 @@ public class FormAutofillerService {
                     }
                 }
 
-                // 5. Resume PDF upload
+                // 5. Resume PDF upload (skip if resume already attached in step)
                 String resumePathStr = profile.getResumePath();
-                if (resumePathStr != null && !resumePathStr.isBlank()) {
+                if (resumePathStr != null && !resumePathStr.isBlank() && !isResumeAlreadyAttachedInStep(page, scope)) {
                     Path resumePath = Paths.get(resumePathStr);
                     if (Files.exists(resumePath)) {
                         for (Locator fi : queryInScope(page, scope, "input[type='file']").all()) {
@@ -809,15 +848,149 @@ public class FormAutofillerService {
     }
 
     private boolean isRequiredField(Locator field, String label) {
-        if (label != null && label.contains("*")) {
+        if (label != null && (label.contains("*") || label.toLowerCase().contains("(required)"))) {
             return true;
         }
         try {
-            return field.getAttribute("required") != null
-                    || "true".equalsIgnoreCase(field.getAttribute("aria-required"));
+            if (field.getAttribute("required") != null
+                    || "true".equalsIgnoreCase(field.getAttribute("aria-required"))) {
+                return true;
+            }
+            Object requiredDom = field.evaluate("el => {" +
+                    "const lbl = el.closest('label');" +
+                    "if (lbl && /\\*|\\brequired\\b/i.test(lbl.innerText || '')) return true;" +
+                    "const box = el.closest('[class*=\"Question\"], .ia-Questions-item, .fb-dash-form-element, [data-test-form-element], fieldset, [role=\"group\"]');" +
+                    "return Boolean(box && (/\\*/.test(box.innerText || '') || /answer this question to continue|this field is required/i.test(box.innerText || '')));" +
+                    "}");
+            return Boolean.TRUE.equals(requiredDom);
         } catch (Exception e) {
             return false;
         }
+    }
+
+    private boolean stepHasExplicitRequiredIndicators(Page page, Locator scope) {
+        try {
+            if (queryInScope(page, scope, "[required], [aria-required='true'], .artdeco-text-input--required").count() > 0) {
+                return true;
+            }
+            String text = extractStepSignature(page, scope);
+            if (text != null) {
+                String lower = text.toLowerCase();
+                if (lower.contains("(*)") || lower.contains("* are required") || lower.contains("indicates required")
+                        || lower.contains("answer this question to continue")) {
+                    return true;
+                }
+            }
+            return queryInScope(page, scope, "label:has-text('*'), legend:has-text('*')").count() > 0;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private boolean isResumeAlreadyAttachedInStep(Page page, Locator scope) {
+        try {
+            Locator resumeIndicators = queryInScope(page, scope,
+                    "button:visible:has-text('CV options'), button:visible:has-text('Replace'), " +
+                            "button[aria-label*='Remove' i]:visible, .jobs-document-upload__attachment:visible");
+            if (resumeIndicators.count() > 0) {
+                return true;
+            }
+            String sig = extractStepSignature(page, scope).toLowerCase();
+            return sig.contains("cv options") || (sig.contains(".pdf") && sig.contains("uploaded"));
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    static boolean isTopicYearsExperienceQuestion(String lowerLabel) {
+        if (lowerLabel == null || lowerLabel.isBlank()) {
+            return false;
+        }
+        return (lowerLabel.contains("how many years") || lowerLabel.contains("years of"))
+                && lowerLabel.contains("experience");
+    }
+
+    Optional<String> resolveFresherTopicExperienceYears(String label, CandidateProfile profile) {
+        if (label == null || label.isBlank() || !isCandidateFresher(profile)) {
+            return Optional.empty();
+        }
+        String lower = label.toLowerCase();
+        if (!isTopicYearsExperienceQuestion(lower)) {
+            return Optional.empty();
+        }
+        // Generic total work experience -> 0 for fresher
+        if (lower.contains("total") || lower.contains("overall") || lower.contains("work experience do you have")) {
+            return Optional.of("0");
+        }
+        String topic = lower
+                .replaceAll(".*?(?:how many years of|years of)\\s+", "")
+                .replaceAll("\\s+(?:experience|work experience).*$", "")
+                .replaceAll("[^a-z0-9+.# ]", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+        if (topic.isBlank()) {
+            return Optional.of("0");
+        }
+        StringBuilder corpus = new StringBuilder();
+        if (profile != null && profile.getSkills() != null) {
+            corpus.append(String.join(" ", profile.getSkills())).append(' ');
+        }
+        if (resumeParserService != null) {
+            corpus.append(resumeParserService.getResumeSummarySnippet(5200));
+        }
+        String corpusLower = corpus.toString().toLowerCase();
+        if (corpusLower.isBlank()) {
+            return Optional.empty();
+        }
+        boolean matched = topicMatchesResumeCorpus(topic, corpusLower);
+        return Optional.of(matched ? "1" : "0");
+    }
+
+    private static boolean topicMatchesResumeCorpus(String topic, String corpusLower) {
+        if (corpusLower.contains(topic)) {
+            return true;
+        }
+        if (topic.equals("sql") && (corpusLower.contains("postgresql") || corpusLower.contains("mysql") || corpusLower.contains("sql"))) {
+            return true;
+        }
+        if (topic.contains("spring") && corpusLower.contains("spring boot")) {
+            return true;
+        }
+        if (topic.matches(".*\\b(?:ai|gen\\s*ai|genai|artificial intelligence|llm)\\b.*")
+                && (corpusLower.contains("spring ai") || corpusLower.contains("genai") || corpusLower.contains("rag"))) {
+            return true;
+        }
+        String[] tokens = topic.split("\\s+");
+        if (tokens.length == 1 && tokens[0].length() >= 3) {
+            return corpusLower.contains(tokens[0]);
+        }
+        return false;
+    }
+
+    private String clampAnswerForField(Locator field, String label, String answer, CandidateProfile profile) {
+        if (answer == null) {
+            return "";
+        }
+        String resolved = answer.trim();
+        String lower = label != null ? label.toLowerCase() : "";
+        if (lower.contains("(y/n)") || lower.contains("yes/no")) {
+            if (resolved.toLowerCase().startsWith("n")) {
+                return "No";
+            }
+            return "Yes";
+        }
+        if (isNumericInputField(field, label)) {
+            resolved = toNumericString(resolved);
+            if (isCandidateFresher(profile) && lower.contains("experience")) {
+                try {
+                    if (Double.parseDouble(resolved) > 1.0) {
+                        resolved = "1";
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return resolved;
     }
 
     private void addHumanInterventionDoubt(String summary, String jobTitle, String company, String jobUrl, String platform) {
@@ -1311,9 +1484,25 @@ public class FormAutofillerService {
             if (aria != null && aria.trim().length() > 2) {
                 return aria.trim();
             }
-            String placeholder = field.getAttribute("placeholder");
-            if (placeholder != null && placeholder.trim().length() > 2) {
-                return placeholder.trim();
+            String labelledBy = field.getAttribute("aria-labelledby");
+            if (labelledBy != null && !labelledBy.isBlank()) {
+                StringBuilder combined = new StringBuilder();
+                for (String idToken : labelledBy.trim().split("\\s+")) {
+                    try {
+                        Locator lEl = page.locator("#" + idToken);
+                        if (lEl.count() > 0) {
+                            String t = lEl.first().innerText();
+                            if (t != null && !t.isBlank()) {
+                                if (!combined.isEmpty()) combined.append(" ");
+                                combined.append(t.trim());
+                            }
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+                if (combined.length() > 2) {
+                    return combined.toString().replaceAll("\\s+", " ").trim();
+                }
             }
             String fieldId = field.getAttribute("id");
             if (fieldId != null && !fieldId.isBlank()) {
@@ -1321,9 +1510,29 @@ public class FormAutofillerService {
                 if (labelEl.count() > 0) {
                     String txt = labelEl.first().innerText();
                     if (txt != null && !txt.isBlank()) {
-                        return txt.trim();
+                        return txt.replaceAll("\\s+", " ").trim();
                     }
                 }
+            }
+            Object domLabel = field.evaluate("el => {" +
+                    "const lbl = el.closest('label');" +
+                    "if (lbl && (lbl.innerText || '').trim()) return lbl.innerText;" +
+                    "const box = el.closest('[class*=\"Question\"], .ia-Questions-item, .fb-dash-form-element, [data-test-form-element]');" +
+                    "if (box) {" +
+                    "  const qEl = box.querySelector('label, legend, [class*=\"question-text\"], [id*=\"label\"], h3, h4, span');" +
+                    "  if (qEl && (qEl.innerText || '').trim()) return qEl.innerText;" +
+                    "}" +
+                    "return '';" +
+                    "}");
+            if (domLabel != null && !domLabel.toString().isBlank()) {
+                String cleaned = domLabel.toString().replaceAll("\\s+", " ").trim();
+                if (cleaned.length() > 2) {
+                    return cleaned;
+                }
+            }
+            String placeholder = field.getAttribute("placeholder");
+            if (placeholder != null && placeholder.trim().length() > 2) {
+                return placeholder.trim();
             }
             String name = field.getAttribute("name");
             if (name != null && !name.isBlank()) {

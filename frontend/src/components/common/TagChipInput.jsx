@@ -49,16 +49,21 @@ export function TagChipInput({
       {items.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {items.map((item) => (
-            <button
+            <span
               key={item}
-              type="button"
-              onClick={() => removeItem(item)}
-              title="Click to remove"
-              className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-800 transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:border-zinc-700/80 dark:bg-zinc-800/80 dark:text-zinc-200 dark:hover:border-rose-500/30 dark:hover:bg-rose-500/10 dark:hover:text-rose-300 cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-zinc-100 pl-2.5 pr-1.5 py-1 text-xs font-medium text-zinc-800 dark:border-zinc-700/80 dark:bg-zinc-800/80 dark:text-zinc-200"
             >
               <span>{item}</span>
-              <X className="w-3 h-3 text-zinc-500 dark:text-zinc-400" />
-            </button>
+              <button
+                type="button"
+                onClick={() => removeItem(item)}
+                aria-label={`Remove ${item}`}
+                title="Remove"
+                className="inline-flex items-center justify-center rounded p-0.5 text-zinc-500 transition-colors hover:bg-rose-500/15 hover:text-rose-600 dark:text-zinc-400 dark:hover:bg-rose-500/20 dark:hover:text-rose-400 cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </span>
           ))}
         </div>
       )}

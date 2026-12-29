@@ -329,4 +329,88 @@ class FormAutofillerServiceTest {
         assertTrue(FormAutofillerService.matchesOption("Yes, I can relocate", "Yes"));
         assertFalse(FormAutofillerService.matchesOption("Noida", "No"));
     }
+
+    @Test
+    void resolvesFresherSkillExperienceYearsToOneOrZeroWithoutHallucination() {
+        ResumeParserService resumeParserService = mock(ResumeParserService.class);
+        when(resumeParserService.getResumeSummarySnippet(5200)).thenReturn(
+                "Java Backend Developer using Java 21, Spring Boot, PostgreSQL, Spring AI, AWS EC2, Docker, React.");
+
+        FormAutofillerService serviceWithResume = new FormAutofillerService(
+                configurationService, aiFormAnswerService, jobApplicationService, botLogService, resumeParserService);
+
+        CandidateProfile fresher = new CandidateProfile();
+        fresher.setSkills(java.util.List.of("Java", "Spring Boot", "PostgreSQL", "AWS"));
+        fresher.getQaVault().setExperienceYears("0");
+
+        assertEquals(Optional.of("1"),
+                serviceWithResume.resolveFresherTopicExperienceYears("How many years of AWS experience do you have? *", fresher));
+        assertEquals(Optional.of("1"),
+                serviceWithResume.resolveFresherTopicExperienceYears("How many years of SQL experience do you have? *", fresher));
+        assertEquals(Optional.of("0"),
+                serviceWithResume.resolveFresherTopicExperienceYears("How many years of Ruby on Rails experience do you have? *", fresher));
+        assertEquals(Optional.of("0"),
+                serviceWithResume.resolveFresherTopicExperienceYears("How many years of Managing Engineering team experience do you have? *", fresher));
+    }
+
+    @Test
+    void skipsOptionalFieldsWhenStepMarksRequiredAndOverwritesStaleSixYearFresherPrefill() {
+        ResumeParserService resumeParserService = mock(ResumeParserService.class);
+        when(resumeParserService.getResumeSummarySnippet(anyInt())).thenReturn("Java Spring Boot AWS SQL Developer");
+        FormAutofillerService serviceWithResume = new FormAutofillerService(
+                configurationService, aiFormAnswerService, jobApplicationService, botLogService, resumeParserService);
+
+        CandidateProfile fresher = new CandidateProfile();
+        fresher.setSkills(java.util.List.of("Java", "Spring Boot", "SQL", "AWS"));
+        fresher.getQaVault().setExperienceYears("0");
+        when(configurationService.getOrCreateProfile()).thenReturn(fresher);
+
+        Page page = mock(Page.class);
+        lenient().when(page.isClosed()).thenReturn(false);
+        lenient().when(page.url()).thenReturn("https://smartapply.indeed.com/beta/indeedapply/form/questions");
+        lenient().when(page.innerText("body")).thenReturn("Fields marked with (*) are required.");
+
+        Locator zeroLoc = mock(Locator.class);
+        lenient().when(zeroLoc.count()).thenReturn(0);
+        lenient().when(zeroLoc.all()).thenReturn(java.util.List.of());
+        lenient().when(page.locator(anyString())).thenReturn(zeroLoc);
+
+        Locator reqMarkers = mock(Locator.class);
+        when(reqMarkers.count()).thenReturn(1);
+        when(page.locator(contains("[required], [aria-required='true']"))).thenReturn(reqMarkers);
+
+        Locator awsInput = mock(Locator.class);
+        Locator sqlInput = mock(Locator.class);
+        Locator optionalCompInput = mock(Locator.class);
+        Locator textInputs = mock(Locator.class);
+        when(page.locator(argThat((String s) -> s != null && s.startsWith("input[type='text']:visible")))).thenReturn(textInputs);
+        when(textInputs.all()).thenReturn(java.util.List.of(awsInput, sqlInput, optionalCompInput));
+
+        lenient().when(awsInput.getAttribute("aria-label")).thenReturn("How many years of AWS experience do you have? *");
+        lenient().when(awsInput.inputValue()).thenReturn("6");
+        lenient().when(awsInput.evaluate(anyString())).thenReturn(Boolean.FALSE);
+
+        lenient().when(sqlInput.getAttribute("aria-label")).thenReturn("How many years of SQL experience do you have? *");
+        lenient().when(sqlInput.inputValue()).thenReturn("");
+        lenient().when(sqlInput.evaluate(anyString())).thenReturn(Boolean.FALSE);
+
+        lenient().when(optionalCompInput.getAttribute("aria-label")).thenReturn("Are you comfortable with the given compensation range? (Y/N)");
+        lenient().when(optionalCompInput.inputValue()).thenReturn("");
+        lenient().when(optionalCompInput.evaluate(anyString())).thenReturn(Boolean.FALSE);
+
+        Locator submitBtn = mock(Locator.class);
+        Locator submitFirst = mock(Locator.class);
+        when(page.locator(argThat((String s) -> s != null && s.startsWith("button[aria-label='Submit application']"))))
+                .thenReturn(submitBtn);
+        when(submitBtn.count()).thenReturn(1, 0);
+        when(submitBtn.first()).thenReturn(submitFirst);
+
+        FormAutofillerService.AutofillOutcome outcome = serviceWithResume.autoFillFormWithOutcome(
+                page, "Software Engineer", "Acme", "https://in.indeed.com/viewjob?jk=123", "Indeed");
+
+        assertTrue(outcome.submitted(), () -> "Expected submit after filling mandatory questions cleanly: " + outcome);
+        verify(awsInput).fill("1");
+        verify(sqlInput).fill("1");
+        verify(optionalCompInput, never()).fill(anyString());
+    }
 }
