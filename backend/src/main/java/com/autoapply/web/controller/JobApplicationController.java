@@ -191,12 +191,26 @@ public class JobApplicationController {
     }
 
     @GetMapping("/export/csv")
-    public ResponseEntity<byte[]> exportCsv() {
-        String csv = "\uFEFF" + jobApplicationService.exportHistoryAsCsv();
+    public ResponseEntity<byte[]> exportCsv(
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String q) {
+        String csv = "\uFEFF" + jobApplicationService.exportHistoryAsCsv(status, q);
         String fileName = "autoapply_applications_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")) + ".csv";
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"")
                 .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
                 .body(csv.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @GetMapping("/export/pdf")
+    public ResponseEntity<byte[]> exportPdf(
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String q) {
+        byte[] pdf = jobApplicationService.exportHistoryAsPdf(status, q);
+        String fileName = "autoapply_applications_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")) + ".pdf";
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"")
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(pdf);
     }
 }

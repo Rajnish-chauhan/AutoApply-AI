@@ -6,11 +6,24 @@ import com.autoapply.domain.postgres.entity.JobApplication;
 import com.autoapply.domain.postgres.repository.JobApplicationRepository;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
+import org.openpdf.text.Anchor;
+import org.openpdf.text.Document;
+import org.openpdf.text.Element;
+import org.openpdf.text.Font;
+import org.openpdf.text.FontFactory;
+import org.openpdf.text.PageSize;
+import org.openpdf.text.Paragraph;
+import org.openpdf.text.Phrase;
+import org.openpdf.text.pdf.PdfPCell;
+import org.openpdf.text.pdf.PdfPTable;
+import org.openpdf.text.pdf.PdfWriter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.awt.Color;
+import java.io.ByteArrayOutputStream;
 import java.io.StringWriter;
 import java.net.URI;
 import java.net.URLDecoder;
@@ -404,7 +417,11 @@ public class JobApplicationService {
     }
 
     public String exportHistoryAsCsv() {
-        List<JobApplication> apps = getAllHistory();
+        return exportHistoryAsCsv(null, null);
+    }
+
+    public String exportHistoryAsCsv(String statusFilter, String searchQuery) {
+        List<JobApplication> apps = filterApplications(getAllHistory(), statusFilter, searchQuery);
         StringWriter sw = new StringWriter();
         java.time.format.DateTimeFormatter dateFmt =
                 java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
@@ -414,14 +431,14 @@ public class JobApplicationService {
                 .get())) {
             for (JobApplication app : apps) {
                 String dateCell = app.getCreatedAt() != null ? dateFmt.format(app.getCreatedAt()) : "-";
-                String jobUrl = cleanCsvText(app.getUrl(), "");
-                String directApplyUrl = resolveDirectApplyUrl(app, jobUrl);
+                String jobUrl = cleanExportUrl(app.getUrl());
+                String directApplyUrl = cleanExportUrl(resolveDirectApplyUrl(app, jobUrl));
                 printer.printRecord(
                         cleanCsvText(app.getCompany(), "Unknown Company"),
                         cleanCsvText(app.getTitle(), "Unknown Role"),
                         cleanCsvText(app.getPlatform(), "Web Search"),
                         cleanCsvText(app.getStatus(), "-"),
-                        cleanCsvDetails(app.getDetail(), app.getAiReason()),
+                        cleanCsvDetails(app.getDetail(), app.getAiReason(), directApplyUrl, jobUrl),
                         dateCell,
                         jobUrl,
                         directApplyUrl
@@ -434,9 +451,219 @@ public class JobApplicationService {
         }
     }
 
+    public byte[] exportHistoryAsPdf() {
+        return exportHistoryAsPdf(null, null);
+    }
+
+    public byte[] exportHistoryAsPdf(String statusFilter, String searchQuery) {
+        List<JobApplication> apps = filterApplications(getAllHistory(), statusFilter, searchQuery);
+        java.time.format.DateTimeFormatter dateFmt =
+                java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+                        .withZone(java.time.ZoneId.systemDefault());
+
+        long appliedCount = apps.stream()
+                .filter(a -> "Applied".equalsIgnoreCase(a.getStatus())
+                        || "Manual Approval Apply".equalsIgnoreCase(a.getStatus()))
+                .count();
+        long suggestedCount = apps.stream()
+                .filter(a -> "Suggested".equalsIgnoreCase(a.getStatus()))
+                .count();
+        long approvalCount = apps.stream()
+                .filter(a -> "Approval Needed".equalsIgnoreCase(a.getStatus()))
+                .count();
+        long skippedCount = apps.stream()
+                .filter(a -> "Skipped".equalsIgnoreCase(a.getStatus())
+                        || "Rejected".equalsIgnoreCase(a.getStatus())
+                        || "Manual User Disapproval".equalsIgnoreCase(a.getStatus()))
+                .count();
+
+        Document doc = new Document(PageSize.A4.rotate(), 24, 24, 26, 26);
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try {
+            PdfWriter.getInstance(doc, baos);
+            doc.open();
+
+            Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 15, new Color(15, 23, 42));
+            Font subtitleFont = FontFactory.getFont(FontFactory.HELVETICA, 9, new Color(71, 85, 105));
+            Font headerFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8.5f, Color.WHITE);
+            Font cellFont = FontFactory.getFont(FontFactory.HELVETICA, 8, new Color(30, 41, 59));
+            Font companyFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8, new Color(15, 23, 42));
+            Font linkFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8, Font.UNDERLINE, new Color(37, 99, 235));
+            Font subtleLinkFont = FontFactory.getFont(FontFactory.HELVETICA, 7.5f, Font.UNDERLINE, new Color(71, 85, 105));
+
+            Paragraph titlePara = new Paragraph("AutoApply AI - Job Applications Report", titleFont);
+            titlePara.setSpacingAfter(3f);
+            doc.add(titlePara);
+
+            String filterLabel = (statusFilter != null && !statusFilter.isBlank() && !"All".equalsIgnoreCase(statusFilter))
+                    ? "  |  Filter: " + statusFilter.trim()
+                    : "";
+            String summaryText = "Generated " + dateFmt.format(java.time.Instant.now())
+                    + "  |  Total: " + apps.size()
+                    + "  |  Applied: " + appliedCount
+                    + "  |  Suggested: " + suggestedCount
+                    + "  |  Approval Needed: " + approvalCount
+                    + "  |  Skipped: " + skippedCount
+                    + filterLabel;
+            Paragraph summaryPara = new Paragraph(summaryText, subtitleFont);
+            summaryPara.setSpacingAfter(10f);
+            doc.add(summaryPara);
+
+            PdfPTable table = new PdfPTable(new float[]{1.55f, 2.15f, 0.9f, 1.15f, 2.95f, 1.05f, 1.25f});
+            table.setWidthPercentage(100);
+            table.setHeaderRows(1);
+
+            Color headerBg = new Color(15, 23, 42);
+            Color borderColor = new Color(226, 232, 240);
+            Color zebraBg = new Color(248, 250, 252);
+
+            for (String heading : List.of("Company", "Role", "Platform", "Status", "Detail", "Date", "Links")) {
+                PdfPCell hc = new PdfPCell(new Phrase(heading, headerFont));
+                hc.setBackgroundColor(headerBg);
+                hc.setBorderColor(headerBg);
+                hc.setPadding(6f);
+                hc.setVerticalAlignment(Element.ALIGN_MIDDLE);
+                table.addCell(hc);
+            }
+
+            if (apps.isEmpty()) {
+                PdfPCell empty = new PdfPCell(new Phrase("No matching applications found.", cellFont));
+                empty.setColspan(7);
+                empty.setPadding(12f);
+                empty.setHorizontalAlignment(Element.ALIGN_CENTER);
+                empty.setBorderColor(borderColor);
+                table.addCell(empty);
+            } else {
+                int rowIndex = 0;
+                for (JobApplication app : apps) {
+                    Color rowBg = (rowIndex++ % 2 == 1) ? zebraBg : Color.WHITE;
+                    String company = cleanCsvText(app.getCompany(), "Unknown Company");
+                    String role = cleanCsvText(app.getTitle(), "Unknown Role");
+                    String platform = cleanCsvText(app.getPlatform(), "Web Search");
+                    String status = cleanCsvText(app.getStatus(), "-");
+                    String jobUrl = cleanExportUrl(app.getUrl());
+                    String directApplyUrl = cleanExportUrl(resolveDirectApplyUrl(app, jobUrl));
+                    String detail = cleanCsvDetails(app.getDetail(), app.getAiReason(), directApplyUrl, jobUrl);
+                    String dateCell = app.getCreatedAt() != null ? dateFmt.format(app.getCreatedAt()) : "-";
+
+                    table.addCell(styledPdfCell(new Phrase(company, companyFont), rowBg, borderColor));
+
+                    Phrase rolePhrase = new Phrase();
+                    String primaryRoleUrl = !jobUrl.isBlank() ? jobUrl : directApplyUrl;
+                    if (primaryRoleUrl.startsWith("http")) {
+                        Anchor roleAnchor = new Anchor(role, cellFont);
+                        roleAnchor.setReference(primaryRoleUrl);
+                        rolePhrase.add(roleAnchor);
+                    } else {
+                        rolePhrase.add(new Phrase(role, cellFont));
+                    }
+                    table.addCell(styledPdfCell(rolePhrase, rowBg, borderColor));
+                    table.addCell(styledPdfCell(new Phrase(platform, cellFont), rowBg, borderColor));
+
+                    Font statusFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8, resolvePdfStatusColor(status));
+                    table.addCell(styledPdfCell(new Phrase(status, statusFont), rowBg, borderColor));
+                    table.addCell(styledPdfCell(new Phrase(detail, cellFont), rowBg, borderColor));
+                    table.addCell(styledPdfCell(new Phrase(dateCell, cellFont), rowBg, borderColor));
+
+                    Phrase linksPhrase = new Phrase();
+                    boolean hasExternalCareer = !directApplyUrl.isBlank() && !directApplyUrl.equals(jobUrl);
+                    String primaryUrl = !directApplyUrl.isBlank() ? directApplyUrl : jobUrl;
+                    if (primaryUrl.startsWith("http")) {
+                        Anchor applyAnchor = new Anchor(hasExternalCareer ? "Career Site" : "Open Apply", linkFont);
+                        applyAnchor.setReference(primaryUrl);
+                        linksPhrase.add(applyAnchor);
+                    }
+                    if (hasExternalCareer && jobUrl.startsWith("http")) {
+                        linksPhrase.add(new Phrase("\n", cellFont));
+                        Anchor listingAnchor = new Anchor("Listing", subtleLinkFont);
+                        listingAnchor.setReference(jobUrl);
+                        linksPhrase.add(listingAnchor);
+                    }
+                    if (linksPhrase.isEmpty()) {
+                        linksPhrase.add(new Phrase("-", cellFont));
+                    }
+                    table.addCell(styledPdfCell(linksPhrase, rowBg, borderColor));
+                }
+            }
+
+            doc.add(table);
+            doc.close();
+            return baos.toByteArray();
+        } catch (Exception e) {
+            botLogService.error("EXPORT", "PDF export failed: " + e.getMessage());
+            throw new IllegalStateException("PDF export failed", e);
+        } finally {
+            if (doc.isOpen()) {
+                doc.close();
+            }
+        }
+    }
+
+    private static PdfPCell styledPdfCell(Phrase content, Color bg, Color border) {
+        PdfPCell cell = new PdfPCell(content);
+        cell.setBackgroundColor(bg);
+        cell.setBorderColor(border);
+        cell.setBorderWidth(0.5f);
+        cell.setPadding(5f);
+        cell.setVerticalAlignment(Element.ALIGN_TOP);
+        return cell;
+    }
+
+    private static Color resolvePdfStatusColor(String status) {
+        String lower = status != null ? status.toLowerCase() : "";
+        if (lower.contains("applied") || lower.contains("manual approval apply")) {
+            return new Color(4, 120, 87);
+        }
+        if (lower.contains("suggested")) {
+            return new Color(3, 105, 161);
+        }
+        if (lower.contains("approval")) {
+            return new Color(67, 56, 202);
+        }
+        return new Color(71, 85, 105);
+    }
+
+    private static List<JobApplication> filterApplications(
+            List<JobApplication> apps,
+            String statusFilter,
+            String searchQuery) {
+        return apps.stream()
+                .filter(app -> {
+                    if (statusFilter != null && !statusFilter.isBlank() && !"All".equalsIgnoreCase(statusFilter.trim())) {
+                        String st = app.getStatus() != null ? app.getStatus().toLowerCase() : "";
+                        if (!st.contains(statusFilter.trim().toLowerCase())) {
+                            return false;
+                        }
+                    }
+                    if (searchQuery != null && !searchQuery.isBlank()) {
+                        String q = searchQuery.trim().toLowerCase();
+                        return containsIgnoreCase(app.getCompany(), q)
+                                || containsIgnoreCase(app.getTitle(), q)
+                                || containsIgnoreCase(app.getPlatform(), q)
+                                || containsIgnoreCase(app.getStatus(), q)
+                                || containsIgnoreCase(app.getDetail(), q);
+                    }
+                    return true;
+                })
+                .toList();
+    }
+
+    private static boolean containsIgnoreCase(String field, String needleLower) {
+        return field != null && field.toLowerCase().contains(needleLower);
+    }
+
+    static String cleanExportUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            return "";
+        }
+        String singleLine = cleanCsvText(rawUrl, "");
+        String canonical = canonicalizeUrl(singleLine);
+        return canonical.isBlank() ? singleLine : canonical;
+    }
+
     static String resolveDirectApplyUrl(JobApplication app, String fallbackUrl) {
         if (app != null && app.getDetail() != null && !app.getDetail().isBlank()) {
-            java.util.regex.Matcher matcher = Pattern.compile("Career (?:Page|Link):\\s*(https?://\\S+)")
+            Matcher matcher = Pattern.compile("Career (?:Page|Link):\\s*(https?://\\S+)")
                     .matcher(app.getDetail());
             if (matcher.find()) {
                 return matcher.group(1).trim();
@@ -445,7 +672,7 @@ public class JobApplicationService {
         return fallbackUrl != null ? fallbackUrl : "";
     }
 
-    private static String cleanCsvDetails(String detail, String aiReason) {
+    private static String cleanCsvDetails(String detail, String aiReason, String directApplyUrl, String jobUrl) {
         String raw = (detail != null && !detail.isBlank()) ? detail : (aiReason != null ? aiReason : "");
         if (raw.isBlank()) {
             return "-";
@@ -453,10 +680,15 @@ public class JobApplicationService {
         String singleLine = raw
                 .replaceAll("Skipped automatic waiting for [^\\n]+\\n*", "")
                 .replace("You can review and submit manually from Approvals when ready.", "")
+                .replaceAll("\\s*\\|?\\s*Career (?:Page|Link):\\s*https?://\\S+", "")
                 .replaceAll("\\r?\\n+", " ")
                 .replaceAll("\\s{2,}", " ")
                 .trim();
-        return singleLine.isBlank() ? "-" : singleLine;
+        if (singleLine.isBlank()) {
+            boolean hasExternal = directApplyUrl != null && !directApplyUrl.isBlank() && !directApplyUrl.equals(jobUrl);
+            return hasExternal ? "External career site (see Apply Link)" : "Direct listing (see Link)";
+        }
+        return singleLine;
     }
 
     private static String cleanCsvText(String raw, String fallback) {

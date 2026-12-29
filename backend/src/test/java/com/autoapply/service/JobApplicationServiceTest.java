@@ -106,16 +106,47 @@ class JobApplicationServiceTest {
         app.setStatus("Approval Needed");
         app.setMatchScore(75);
         app.setDetail("Skipped automatic waiting for 'Full Stack Developer'.\n\nReason: Account sign-in required. Career Page: https://careers.papigen.example/apply\n\nYou can review and submit manually from Approvals when ready.");
-        when(jobApplicationRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(app));
+
+        JobApplication trackingApp = new JobApplication();
+        trackingApp.setUrl("https://in.indeed.com/rc/clk?jk=abc123def&bb=veryLongToken12345&xkcb=foo&vjs=3");
+        trackingApp.setTitle("Java Developer");
+        trackingApp.setCompany("Acme");
+        trackingApp.setPlatform("Indeed");
+        trackingApp.setStatus("Suggested");
+        trackingApp.setDetail("Career Page: https://careers.acme.example/jobs/java");
+
+        when(jobApplicationRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(app, trackingApp));
 
         String csv = service.exportHistoryAsCsv();
         String[] lines = csv.trim().split("\\r?\\n");
-        assertEquals(2, lines.length, "Header + 1 single-line data row");
+        assertEquals(3, lines.length, "Header + 2 single-line data rows");
         assertTrue(lines[0].contains("Company,Role,Platform,Status,Detail,Date,URL,Apply URL"));
         assertTrue(lines[1].contains("Papigen"));
         assertTrue(lines[1].contains("Account sign-in required."));
         assertTrue(lines[1].contains("https://www.linkedin.com/jobs/view/4484917376"));
         assertTrue(lines[1].contains("https://careers.papigen.example/apply"));
         assertFalse(lines[1].contains("Approvals when ready"), "Boilerplate notice should be stripped");
+        assertTrue(lines[2].contains("https://in.indeed.com/viewjob?jk=abc123def"), "Bloated tracking params should canonicalize");
+        assertFalse(lines[2].contains("veryLongToken12345"));
+    }
+
+    @Test
+    void exportsLandscapePdfWithClickableHyperlinks() {
+        JobApplication app = new JobApplication();
+        app.setUrl("https://www.linkedin.com/jobs/view/4484917376");
+        app.setTitle("Full Stack Developer");
+        app.setCompany("Papigen");
+        app.setPlatform("LinkedIn");
+        app.setStatus("Suggested");
+        app.setDetail("Career Page: https://careers.papigen.example/apply");
+        when(jobApplicationRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(app));
+
+        byte[] pdfBytes = service.exportHistoryAsPdf();
+        assertNotNull(pdfBytes);
+        assertTrue(pdfBytes.length > 500, "Generated PDF should be non-empty");
+        String pdfText = new String(pdfBytes, java.nio.charset.StandardCharsets.ISO_8859_1);
+        assertTrue(pdfText.startsWith("%PDF-"), "Valid PDF header required");
+        assertTrue(pdfText.contains("https://careers.papigen.example/apply"), "External Apply URI annotation should be embedded");
+        assertTrue(pdfText.contains("https://www.linkedin.com/jobs/view/4484917376"), "Listing URI annotation should be embedded");
     }
 }

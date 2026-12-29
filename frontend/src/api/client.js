@@ -24,6 +24,20 @@ export const jobsApi = {
   rejectJob: (id) => api.post(`/jobs/approvals/${id}/reject`).then((r) => r.data),
   scanStatuses: () => api.post('/jobs/tracker/scan').then((r) => r.data),
   exportCsvUrl: '/api/jobs/export/csv',
+  getExportCsvUrl: (status = 'All', q = '') => {
+    const params = new URLSearchParams();
+    if (status && status !== 'All') params.set('status', status);
+    if (q && q.trim()) params.set('q', q.trim());
+    const qs = params.toString();
+    return qs ? `/api/jobs/export/csv?${qs}` : '/api/jobs/export/csv';
+  },
+  getExportPdfUrl: (status = 'All', q = '') => {
+    const params = new URLSearchParams();
+    if (status && status !== 'All') params.set('status', status);
+    if (q && q.trim()) params.set('q', q.trim());
+    const qs = params.toString();
+    return qs ? `/api/jobs/export/pdf?${qs}` : '/api/jobs/export/pdf';
+  },
 };
 
 export const contactsApi = {
