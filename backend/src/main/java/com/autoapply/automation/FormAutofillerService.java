@@ -68,7 +68,9 @@ public class FormAutofillerService {
                     p -> p.getQaVault().getExpectedCtc(), "Negotiable"),
             new VaultRule(List.of("gender", "sex"),
                     p -> p.getQaVault().getGender(), "Decline to state"),
-            new VaultRule(List.of("relocat", "willing to relocate", "open to relocation"),
+            new VaultRule(List.of("relocat", "willing to relocate", "open to relocation",
+                            "open to relocating", "willing to commute", "able to commute",
+                            "comfortable commuting", "work onsite", "work on-site"),
                     p -> p.getQaVault().getWillingToRelocate(), "Yes"),
             new VaultRule(List.of("require sponsorship", "need sponsorship", "visa sponsorship"),
                     p -> p.getQaVault().getRequireSponsorship(), "No"),
@@ -366,60 +368,28 @@ public class FormAutofillerService {
                     }
                 }
 
-                // 4. Radio groups, ARIA radiogroups & checkboxes (handles LinkedIn SDUI div[role='radio'])
+                // 4. Radio groups, ARIA radiogroups & checkboxes (handles LinkedIn SDUI div[role='radio'] and ungrouped radios)
+                java.util.Set<String> handledRadioQuestions = new java.util.HashSet<>();
                 List<Locator> radioGroups = queryInScope(page, scope,
-                        "fieldset:visible, div[role='radiogroup']:visible, div[role='group']:visible, fieldset, div[role='radiogroup']").all();
+                        "fieldset:visible, div[role='radiogroup']:visible, div[role='group']:visible, [role='radiogroup']:visible, fieldset, div[role='radiogroup']").all();
                 for (Locator group : radioGroups) {
-                    try {
-                        if (isRadioGroupAlreadyChecked(group)) {
-                            continue;
-                        }
-
-                        List<Locator> options = resolveGroupOptions(group);
-                        if (options.isEmpty()) {
-                            continue;
-                        }
-
-                        List<String> optionLabels = new ArrayList<>();
-                        for (Locator opt : options) {
-                            String optLabel = extractOptionLabel(opt, page);
-                            optionLabels.add(optLabel.isBlank() ? "Unknown" : optLabel);
-                        }
-
-                        String question = extractGroupQuestion(group, page, options, optionLabels);
-                        if (question.isBlank() || isNonQuestionSubmitSection(question, optionLabels)) {
-                            continue;
-                        }
-                        boolean required = isRequiredField(group, question) || isGroupRequiredError(group);
-                        if (explicitRequiredOnly && !required) {
-                            continue;
-                        }
-
-                        boolean selected = false;
-                        Optional<String> vaultAnswer = matchVault(question, profile);
-                        if (vaultAnswer.isPresent()) {
-                            selected = trySelectMatchingOption(options, optionLabels, vaultAnswer.get(), question);
-                            if (selected) {
-                                filledCount++;
-                                continue;
-                            }
-                        }
-
-                        String joinedLabels = String.join(", ", optionLabels.subList(0, Math.min(optionLabels.size(), 10)));
-                        Optional<String> aiAnswer = aiFormAnswerService.answerFormQuestion(
-                                question + " Options: [" + joinedLabels + "]. Choose ONLY the best option for this candidate and job.",
-                                jobTitle, company, pageContext);
-                        if (aiAnswer.isPresent()) {
-                            selected = trySelectMatchingOption(options, optionLabels, aiAnswer.get(), question);
-                            if (selected) {
-                                filledCount++;
-                            }
-                        }
-                        if (!selected && (isRequiredField(group, question) || isGroupRequiredError(group))) {
-                            addFormDoubt(question, jobTitle, company, jobUrl, platform);
-                            doubtCount++;
-                        }
-                    } catch (Exception ignored) {
+                    RadioOutcome radioOutcome = tryFillRadioGroup(
+                            group, page, profile, jobTitle, company, jobUrl, platform, pageContext,
+                            explicitRequiredOnly, false, handledRadioQuestions);
+                    if (radioOutcome == RadioOutcome.FILLED) {
+                        filledCount++;
+                    } else if (radioOutcome == RadioOutcome.DOUBT) {
+                        doubtCount++;
+                    }
+                }
+                for (Locator group : collectUngroupedRadioGroups(page, scope)) {
+                    RadioOutcome radioOutcome = tryFillRadioGroup(
+                            group, page, profile, jobTitle, company, jobUrl, platform, pageContext,
+                            explicitRequiredOnly, false, handledRadioQuestions);
+                    if (radioOutcome == RadioOutcome.FILLED) {
+                        filledCount++;
+                    } else if (radioOutcome == RadioOutcome.DOUBT) {
+                        doubtCount++;
                     }
                 }
 
@@ -954,29 +924,15 @@ public class FormAutofillerService {
                 }
             }
 
-            // 2. Force-fill any unanswered radio/checkbox groups displaying required errors
-            for (Locator group : queryInScope(page, scope, "fieldset:visible, div[role='radiogroup']:visible, div[role='group']:visible").all()) {
-                try {
-                    if (isRadioGroupAlreadyChecked(group) || !isGroupRequiredError(group)) {
-                        continue;
-                    }
-                    List<Locator> options = resolveGroupOptions(group);
-                    if (options.isEmpty()) {
-                        continue;
-                    }
-                    List<String> optionLabels = new ArrayList<>();
-                    for (Locator opt : options) {
-                        String l = extractOptionLabel(opt, page);
-                        optionLabels.add(l.isBlank() ? "Unknown" : l);
-                    }
-                    String q = extractGroupQuestion(group, page, options, optionLabels);
-                    Optional<String> ans = matchVault(q, profile).or(() -> aiFormAnswerService.answerFormQuestion(
-                            (q.isBlank() ? "Select valid option" : q) + " Options: [" + String.join(", ", optionLabels) + "].",
-                            jobTitle, company, pageContext));
-                    if (ans.isPresent() && trySelectMatchingOption(options, optionLabels, ans.get(), q)) {
-                        recovered = true;
-                    }
-                } catch (Exception ignored) {
+            // 2. Force-fill any remaining unanswered radio/checkbox groups on a blocked step
+            java.util.Set<String> recoveryHandled = new java.util.HashSet<>();
+            List<Locator> recoveryGroups = new ArrayList<>(queryInScope(page, scope,
+                    "fieldset:visible, div[role='radiogroup']:visible, div[role='group']:visible, [role='radiogroup']:visible").all());
+            recoveryGroups.addAll(collectUngroupedRadioGroups(page, scope));
+            for (Locator group : recoveryGroups) {
+                if (tryFillRadioGroup(group, page, profile, jobTitle, company, "", "", pageContext,
+                        false, true, recoveryHandled) == RadioOutcome.FILLED) {
+                    recovered = true;
                 }
             }
 
@@ -1105,11 +1061,48 @@ public class FormAutofillerService {
             String role = control.getAttribute("role");
             if ("radio".equalsIgnoreCase(role) || "checkbox".equalsIgnoreCase(role)) {
                 control.click(new Locator.ClickOptions().setForce(true));
-                return;
+            } else {
+                control.check(new Locator.CheckOptions().setForce(true));
             }
-            control.check(new Locator.CheckOptions().setForce(true));
         } catch (Exception e) {
-            control.click(new Locator.ClickOptions().setForce(true));
+            try {
+                control.click(new Locator.ClickOptions().setForce(true));
+            } catch (Exception ignored) {
+            }
+        }
+        // Verify selection in real DOM and activate custom-styled label/SDUI option if hidden input stayed unchecked
+        try {
+            control.evaluate("el => {" +
+                    "const role = (el.getAttribute && el.getAttribute('role') || '').toLowerCase();" +
+                    "if (role === 'radio' || role === 'checkbox') {" +
+                    "  if (el.getAttribute('aria-checked') === 'true') return true;" +
+                    "  const inner = el.querySelector ? el.querySelector('input[type=\"radio\"], input[type=\"checkbox\"]') : null;" +
+                    "  if (inner && inner.checked) return true;" +
+                    "  if (el.click) el.click();" +
+                    "  if (inner && !inner.checked && inner.click) inner.click();" +
+                    "  return el.getAttribute('aria-checked') === 'true' || Boolean(inner && inner.checked);" +
+                    "}" +
+                    "if (el.checked) return true;" +
+                    "const root = el.getRootNode ? el.getRootNode() : document;" +
+                    "let lbl = null;" +
+                    "if (el.id && root && root.querySelector) {" +
+                    "  try { lbl = root.querySelector('label[for=\"' + CSS.escape(el.id) + '\"]'); } catch (ignored) {}" +
+                    "}" +
+                    "if (!lbl && el.closest) {" +
+                    "  lbl = el.closest('label, .fb-text-selectable__option, [data-test-text-selectable-option], [role=\"radio\"], [role=\"checkbox\"]');" +
+                    "}" +
+                    "if (lbl && lbl !== el && lbl.click) lbl.click();" +
+                    "if (!el.checked) {" +
+                    "  if (el.click) el.click();" +
+                    "  if (!el.checked) {" +
+                    "    el.checked = true;" +
+                    "    el.dispatchEvent(new Event('input', { bubbles: true }));" +
+                    "    el.dispatchEvent(new Event('change', { bubbles: true }));" +
+                    "  }" +
+                    "}" +
+                    "return Boolean(el.checked);" +
+                    "}");
+        } catch (Exception ignored) {
         }
     }
 
@@ -1186,8 +1179,16 @@ public class FormAutofillerService {
             Object requiredDom = field.evaluate("el => {" +
                     "const lbl = el.closest('label');" +
                     "if (lbl && /\\*|\\brequired\\b/i.test(lbl.innerText || '')) return true;" +
-                    "const box = el.closest('[class*=\"Question\"], .ia-Questions-item, .fb-dash-form-element, [data-test-form-element], fieldset, [role=\"group\"]');" +
-                    "return Boolean(box && (/\\*/.test(box.innerText || '') || /answer this question to continue|this field is required/i.test(box.innerText || '')));" +
+                    "const box = el.closest('[class*=\"Question\"], .ia-Questions-item, .fb-dash-form-element, [data-test-form-element], fieldset, [role=\"radiogroup\"], [role=\"group\"]');" +
+                    "if (box && (/\\*/.test(box.innerText || '') || /answer this question to continue|this field is required|please make a selection/i.test(box.innerText || ''))) return true;" +
+                    "let cur = el.parentElement;" +
+                    "for (let i = 0; i < 3 && cur; i++) {" +
+                    "  const tag = (cur.tagName || '').toUpperCase();" +
+                    "  if (tag === 'FORM' || tag === 'DIALOG' || cur.getAttribute('role') === 'dialog' || cur.querySelectorAll('fieldset, [role=\"radiogroup\"]').length > 1) break;" +
+                    "  if (/\\*/.test(cur.innerText || '') || /this field is required|please make a selection/i.test(cur.innerText || '')) return true;" +
+                    "  cur = cur.parentElement;" +
+                    "}" +
+                    "return false;" +
                     "}");
             return Boolean.TRUE.equals(requiredDom);
         } catch (Exception e) {
@@ -1518,6 +1519,150 @@ public class FormAutofillerService {
         return "";
     }
 
+    private enum RadioOutcome {
+        FILLED, DOUBT, SKIPPED
+    }
+
+    private RadioOutcome tryFillRadioGroup(
+            Locator group,
+            Page page,
+            CandidateProfile profile,
+            String jobTitle,
+            String company,
+            String jobUrl,
+            String platform,
+            String pageContext,
+            boolean explicitRequiredOnly,
+            boolean recoveryMode,
+            java.util.Set<String> handledQuestions) {
+        try {
+            if (isRadioGroupAlreadyChecked(group)) {
+                return RadioOutcome.SKIPPED;
+            }
+
+            List<Locator> options = resolveGroupOptions(group);
+            if (options.isEmpty()) {
+                return RadioOutcome.SKIPPED;
+            }
+
+            List<String> optionLabels = new ArrayList<>();
+            for (Locator opt : options) {
+                String optLabel = extractOptionLabel(opt, page);
+                optionLabels.add(optLabel.isBlank() ? "Unknown" : optLabel);
+            }
+
+            String question = extractGroupQuestion(group, page, options, optionLabels);
+            if (!question.isBlank() && isNonQuestionSubmitSection(question, optionLabels)) {
+                return RadioOutcome.SKIPPED;
+            }
+            if (question.isBlank()) {
+                if (!recoveryMode) {
+                    return RadioOutcome.SKIPPED;
+                }
+                question = "Select valid option";
+            }
+
+            String normKey = question.toLowerCase(java.util.Locale.ROOT)
+                    .replaceAll("\\s+", " ")
+                    .trim() + "|" + options.size();
+            if (handledQuestions != null && !handledQuestions.add(normKey)) {
+                return RadioOutcome.SKIPPED;
+            }
+
+            boolean required = isRequiredField(group, question) || isGroupRequiredError(group);
+            if (explicitRequiredOnly && !recoveryMode && !required) {
+                return RadioOutcome.SKIPPED;
+            }
+
+            Optional<String> vaultAnswer = matchVault(question, profile);
+            if (vaultAnswer.isPresent()
+                    && trySelectMatchingOption(options, optionLabels, vaultAnswer.get(), question)) {
+                return RadioOutcome.FILLED;
+            }
+
+            String joinedLabels = String.join(", ", optionLabels.subList(0, Math.min(optionLabels.size(), 10)));
+            Optional<String> aiAnswer = aiFormAnswerService.answerFormQuestion(
+                    question + " Options: [" + joinedLabels + "]. Choose ONLY the best option for this candidate and job.",
+                    jobTitle, company, pageContext);
+            if (aiAnswer.isPresent()
+                    && trySelectMatchingOption(options, optionLabels, aiAnswer.get(), question)) {
+                return RadioOutcome.FILLED;
+            }
+
+            if (!recoveryMode && required) {
+                addFormDoubt(question, jobTitle, company, jobUrl, platform);
+                return RadioOutcome.DOUBT;
+            }
+        } catch (Exception ignored) {
+        }
+        return RadioOutcome.SKIPPED;
+    }
+
+    private List<Locator> collectUngroupedRadioGroups(Page page, Locator scope) {
+        List<Locator> fallbackGroups = new ArrayList<>();
+        try {
+            List<Locator> radios = queryInScope(page, scope, "input[type='radio'], [role='radio']").all();
+            java.util.Set<String> seenKeys = new java.util.HashSet<>();
+            for (Locator radio : radios) {
+                try {
+                    Object keyObj = radio.evaluate("el => {" +
+                            "const style = window.getComputedStyle ? window.getComputedStyle(el) : null;" +
+                            "if (style && (style.display === 'none' || style.visibility === 'hidden')) return 'SKIP';" +
+                            "if (el.closest('[aria-hidden=\"true\"], [hidden]')) return 'SKIP';" +
+                            "if (el.checked || el.getAttribute('aria-checked') === 'true') return 'CHECKED';" +
+                            "const name = el.getAttribute('name') || '';" +
+                            "const root = el.closest('form, [role=\"dialog\"], dialog') || document;" +
+                            "if (name) {" +
+                            "  const sameName = [];" +
+                            "  for (const r of root.querySelectorAll('input[type=\"radio\"], [role=\"radio\"]')) {" +
+                            "    if (r.getAttribute('name') === name) {" +
+                            "      if (r.checked || r.getAttribute('aria-checked') === 'true') return 'CHECKED';" +
+                            "      sameName.push(r);" +
+                            "    }" +
+                            "  }" +
+                            "  if (sameName.length >= 1) {" +
+                            "    let cur = el.parentElement;" +
+                            "    for (let d = 0; d < 5 && cur; d++) {" +
+                            "      const tag = (cur.tagName || '').toUpperCase();" +
+                            "      if (tag === 'FORM' || tag === 'DIALOG' || cur.getAttribute('role') === 'dialog' || cur === root) break;" +
+                            "      if (sameName.every(r => cur.contains(r))) {" +
+                            "        if (!cur.dataset.aaRadioKey) cur.dataset.aaRadioKey = 'aa-rg-' + Math.random().toString(36).slice(2, 9);" +
+                            "        return cur.dataset.aaRadioKey;" +
+                            "      }" +
+                            "      cur = cur.parentElement;" +
+                            "    }" +
+                            "  }" +
+                            "}" +
+                            "let cur = el.parentElement;" +
+                            "for (let d = 0; d < 4 && cur; d++) {" +
+                            "  const tag = (cur.tagName || '').toUpperCase();" +
+                            "  if (tag === 'FORM' || tag === 'DIALOG' || cur.getAttribute('role') === 'dialog' || cur === root) break;" +
+                            "  const sibs = cur.querySelectorAll('input[type=\"radio\"], [role=\"radio\"]');" +
+                            "  if (sibs.length >= 2 && sibs.length <= 12) {" +
+                            "    for (const r of sibs) { if (r.checked || r.getAttribute('aria-checked') === 'true') return 'CHECKED'; }" +
+                            "    if (!cur.dataset.aaRadioKey) cur.dataset.aaRadioKey = 'aa-rg-' + Math.random().toString(36).slice(2, 9);" +
+                            "    return cur.dataset.aaRadioKey;" +
+                            "  }" +
+                            "  cur = cur.parentElement;" +
+                            "}" +
+                            "return 'SKIP';" +
+                            "}");
+                    if (keyObj == null) {
+                        continue;
+                    }
+                    String key = keyObj.toString();
+                    if ("SKIP".equals(key) || "CHECKED".equals(key) || !seenKeys.add(key)) {
+                        continue;
+                    }
+                    fallbackGroups.add(queryInScope(page, scope, "[data-aa-radio-key='" + key + "']").first());
+                } catch (Exception ignored) {
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return fallbackGroups;
+    }
+
     private String extractGroupQuestion(Locator group, Page page, List<Locator> options, List<String> optionLabels) {
         try {
             String groupAria = group.getAttribute("aria-label");
@@ -1556,16 +1701,67 @@ public class FormAutofillerService {
                     return txt;
                 }
             }
-            Object prevText = group.evaluate("el => {" +
-                    "let p = el.previousElementSibling;" +
-                    "if (p && (p.innerText || '').trim()) return p.innerText;" +
-                    "const wrap = el.parentElement;" +
-                    "if (wrap) {" +
-                    "  const txt = (wrap.innerText || '').replace(el.innerText || '', '').trim();" +
-                    "  if (txt) return txt.split('\\n')[0];" +
+            Object prevText = group.evaluate("(el, optsStr) => {" +
+                    "const optLabels = new Set();" +
+                    "(optsStr || '').split('|||').forEach(s => {" +
+                    "  const full = s.trim().toLowerCase();" +
+                    "  if (full) optLabels.add(full);" +
+                    "  s.split(/\\r?\\n/).forEach(part => { const p = part.trim().toLowerCase(); if (p) optLabels.add(p); });" +
+                    "});" +
+                    "const isNoise = line => {" +
+                    "  const l = line.toLowerCase().trim();" +
+                    "  if (!l || l.length < 2 || optLabels.has(l)) return true;" +
+                    "  return l === '*' || l === 'required' || l === '(required)'" +
+                    "    || l.startsWith('this field is required')" +
+                    "    || l.startsWith('please make a selection')" +
+                    "    || l.startsWith('please select an option')" +
+                    "    || l.startsWith('select an option')" +
+                    "    || l.startsWith('answer this question')" +
+                    "    || l.startsWith('fields marked with')" +
+                    "    || l === 'additional' || l === 'additional questions' || l === 'screening questions';" +
+                    "};" +
+                    "const pickQuestion = txt => {" +
+                    "  if (!txt) return '';" +
+                    "  const lines = txt.split(/\\r?\\n/).map(s => s.trim()).filter(l => !isNoise(l));" +
+                    "  if (!lines.length) return '';" +
+                    "  for (let i = lines.length - 1; i >= 0; i--) {" +
+                    "    if (lines[i].includes('?') || lines[i].includes('*')) return lines[i];" +
+                    "  }" +
+                    "  return lines[lines.length - 1];" +
+                    "};" +
+                    "const ownQ = pickQuestion(el.innerText || '');" +
+                    "if (ownQ) return ownQ;" +
+                    "let cur = el;" +
+                    "for (let depth = 0; depth < 5 && cur; depth++) {" +
+                    "  const tag = (cur.tagName || '').toUpperCase();" +
+                    "  const role = (cur.getAttribute && cur.getAttribute('role')) || '';" +
+                    "  if (tag === 'FORM' || tag === 'DIALOG' || role === 'dialog' || tag === 'BODY') break;" +
+                    "  if (depth > 0 && cur.querySelectorAll && cur.querySelectorAll('fieldset, [role=\"radiogroup\"]').length > 1) break;" +
+                    "  let sib = cur.previousElementSibling;" +
+                    "  while (sib) {" +
+                    "    const sibText = (sib.innerText || '').trim();" +
+                    "    if (sibText) {" +
+                    "      const hasInputs = sib.querySelector && sib.querySelector('input, select, textarea, [role=\"radiogroup\"], [role=\"radio\"], fieldset');" +
+                    "      if (!hasInputs) { const q = pickQuestion(sibText); if (q) return q; }" +
+                    "      break;" +
+                    "    }" +
+                    "    sib = sib.previousElementSibling;" +
+                    "  }" +
+                    "  const parent = cur.parentElement;" +
+                    "  if (!parent) break;" +
+                    "  const pTag = (parent.tagName || '').toUpperCase();" +
+                    "  const pRole = (parent.getAttribute && parent.getAttribute('role')) || '';" +
+                    "  if (pTag === 'FORM' || pTag === 'DIALOG' || pRole === 'dialog' || pTag === 'BODY') break;" +
+                    "  if (parent.querySelectorAll && parent.querySelectorAll('fieldset, [role=\"radiogroup\"]').length > 1) break;" +
+                    "  const rawP = parent.innerText || '';" +
+                    "  const ownT = cur.innerText || '';" +
+                    "  const stripped = (ownT && rawP.includes(ownT)) ? rawP.substring(0, rawP.indexOf(ownT)) : rawP.replace(ownT, '');" +
+                    "  const q = pickQuestion(stripped);" +
+                    "  if (q) return q;" +
+                    "  cur = parent;" +
                     "}" +
                     "return '';" +
-                    "}");
+                    "}", String.join("|||", optionLabels));
             if (prevText != null && !prevText.toString().isBlank()) {
                 return prevText.toString().replaceAll("\\s+", " ").trim();
             }
@@ -1576,8 +1772,26 @@ public class FormAutofillerService {
 
     private boolean isGroupRequiredError(Locator group) {
         try {
-            Object txt = group.evaluate("el => ((el.parentElement ? el.parentElement.innerText : el.innerText) || '').toLowerCase()");
-            return txt != null && (txt.toString().contains("this field is required") || txt.toString().contains("*"));
+            Object txt = group.evaluate("el => {" +
+                    "let out = el.innerText || '';" +
+                    "let cur = el.parentElement;" +
+                    "for (let i = 0; i < 3 && cur; i++) {" +
+                    "  const tag = (cur.tagName || '').toUpperCase();" +
+                    "  if (tag === 'FORM' || tag === 'DIALOG' || cur.getAttribute('role') === 'dialog' || cur.querySelectorAll('fieldset, [role=\"radiogroup\"]').length > 1) break;" +
+                    "  out = cur.innerText || out;" +
+                    "  cur = cur.parentElement;" +
+                    "}" +
+                    "return out.toLowerCase();" +
+                    "}");
+            if (txt == null) {
+                return false;
+            }
+            String lower = txt.toString();
+            return lower.contains("this field is required")
+                    || lower.contains("please make a selection")
+                    || lower.contains("please select an option")
+                    || lower.contains("answer this question")
+                    || lower.contains("*");
         } catch (Exception ignored) {
             return false;
         }

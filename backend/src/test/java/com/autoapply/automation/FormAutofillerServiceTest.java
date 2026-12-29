@@ -466,4 +466,70 @@ class FormAutofillerServiceTest {
         verify(inputFirst).fill("6");
         verify(saveFirst).click(any());
     }
+
+    @Test
+    void answersNestedLinkedInSduiRelocationRadioQuestionFromQaVaultAndSubmits() {
+        CandidateProfile profile = new CandidateProfile();
+        profile.getQaVault().setWillingToRelocate("Yes");
+        when(configurationService.getOrCreateProfile()).thenReturn(profile);
+
+        assertEquals(Optional.of("Yes"),
+                formAutofillerService.matchVault("Are you currently in Mumbai or willing to relocate to Mumbai?*", profile));
+        assertEquals(Optional.of("Yes"),
+                formAutofillerService.matchVault("Are you willing to commute to Bengaluru?", profile));
+
+        Page page = mock(Page.class);
+        lenient().when(page.isClosed()).thenReturn(false);
+        lenient().when(page.url()).thenReturn("https://www.linkedin.com/jobs/view/4511223344/apply/");
+        lenient().when(page.innerText("body")).thenReturn("Apply to Sia");
+
+        Locator zeroLoc = mock(Locator.class);
+        lenient().when(zeroLoc.count()).thenReturn(0);
+        lenient().when(zeroLoc.all()).thenReturn(java.util.List.of());
+        lenient().when(page.locator(anyString())).thenReturn(zeroLoc);
+
+        Locator nativeDialog = mock(Locator.class);
+        when(page.locator(argThat((String s) -> s != null && s.contains("dialog:visible")))).thenReturn(nativeDialog);
+        lenient().when(nativeDialog.count()).thenReturn(1);
+        lenient().when(nativeDialog.all()).thenReturn(java.util.List.of(nativeDialog));
+        lenient().when(nativeDialog.locator(anyString())).thenReturn(zeroLoc);
+
+        Locator submitBtn = mock(Locator.class);
+        Locator submitFirst = mock(Locator.class);
+        when(nativeDialog.locator(argThat((String s) -> s != null && s.startsWith("button[aria-label='Submit application']"))))
+                .thenReturn(submitBtn);
+        when(submitBtn.count()).thenReturn(1, 1, 0, 0);
+        when(submitBtn.first()).thenReturn(submitFirst);
+
+        // LinkedIn SDUI modal where question sits in outer div above [role='radiogroup']
+        Locator radioGroup = mock(Locator.class);
+        Locator groups = mock(Locator.class);
+        when(nativeDialog.locator(argThat((String s) -> s != null && s.startsWith("fieldset:visible")))).thenReturn(groups);
+        when(groups.all()).thenReturn(java.util.List.of(radioGroup));
+        lenient().when(radioGroup.locator(anyString())).thenReturn(zeroLoc);
+        lenient().when(radioGroup.evaluate(anyString(), any()))
+                .thenReturn("Are you currently in Mumbai or willing to relocate to Mumbai?*");
+
+        Locator nativeRadios = mock(Locator.class);
+        Locator optYes = mock(Locator.class);
+        Locator optNo = mock(Locator.class);
+        when(radioGroup.locator("input[type='radio'], input[type='checkbox']")).thenReturn(nativeRadios);
+        lenient().when(nativeRadios.count()).thenReturn(2);
+        when(nativeRadios.all()).thenReturn(java.util.List.of(optYes, optNo));
+
+        lenient().when(optYes.evaluate(anyString())).thenReturn("Yes");
+        lenient().when(optYes.innerText()).thenReturn("Yes");
+        lenient().when(optNo.evaluate(anyString())).thenReturn("No");
+        lenient().when(optNo.innerText()).thenReturn("No");
+
+        FormAutofillerService.AutofillOutcome outcome = formAutofillerService.autoFillFormWithOutcome(
+                page, "Java Developer", "Sia", "https://www.linkedin.com/jobs/view/4511223344", "LinkedIn");
+
+        assertTrue(outcome.submitted(), () -> "Expected submitted=true but got: " + outcome);
+        assertFalse(outcome.humanInterventionRequired(), () -> "Unexpected human intervention: " + outcome);
+        verify(optYes).check(any());
+        verify(optNo, never()).check(any());
+        verify(optNo, never()).click(any());
+        verify(submitFirst).click();
+    }
 }
