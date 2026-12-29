@@ -257,4 +257,41 @@ class BotOrchestratorServiceTest {
         verify(crawlerService).crawlPlatformQuerySlice("LinkedIn", linkedInPage, context, "Java Developer", 0, 2);
         verify(crawlerService, never()).crawlPlatformQuerySlice(eq("Web Search"), any(), any(), any(), anyInt(), anyInt());
     }
+
+    @Test
+    void stopsReloadingWhenPaginationRepeatsOrTwoConsecutivePagesYieldZeroNewListings() {
+        BrowserContext context = mock(BrowserContext.class);
+        Page indeedPage = mock(Page.class);
+        Page naukriPage = mock(Page.class);
+        Map<String, Page> platformPages = new LinkedHashMap<>();
+        platformPages.put("Indeed", indeedPage);
+        platformPages.put("Naukri", naukriPage);
+
+        SearchSettings settings = new SearchSettings();
+        settings.setTargetPlatforms(List.of("Indeed", "Naukri"));
+        settings.setQueries(List.of("Full Stack Developer", "Java Developer"));
+        settings.setMaxJobsPerQuery(10);
+
+        // Query 1 on Indeed: Page 1 finds 15 cards (1 unseen), Page 2 returns repeated 15 cards -> endOfResults=true
+        when(crawlerService.crawlPlatformQuerySlice("Indeed", indeedPage, context, "Full Stack Developer", 0, 10))
+                .thenReturn(new PlatformCrawlerService.CrawlSliceResult(15, 1, false, false, true, false));
+        when(crawlerService.crawlPlatformQuerySlice("Indeed", indeedPage, context, "Full Stack Developer", 1, 9))
+                .thenReturn(new PlatformCrawlerService.CrawlSliceResult(15, 0, false, false, true, true));
+
+        // Query 2 on Indeed: two consecutive unseen=0 pages -> stops immediately instead of spinning to Page 25
+        when(crawlerService.crawlPlatformQuerySlice("Indeed", indeedPage, context, "Java Developer", 0, 10))
+                .thenReturn(new PlatformCrawlerService.CrawlSliceResult(15, 0, false, false, true, false));
+        when(crawlerService.crawlPlatformQuerySlice("Indeed", indeedPage, context, "Java Developer", 1, 10))
+                .thenReturn(new PlatformCrawlerService.CrawlSliceResult(15, 0, false, false, true, false));
+
+        when(crawlerService.crawlPlatformQuerySlice(eq("Naukri"), eq(naukriPage), eq(context), anyString(), eq(0), anyInt()))
+                .thenReturn(new PlatformCrawlerService.CrawlSliceResult(0, 0, false, false, true, true));
+
+        orchestrator.runRoundRobinCrawl(context, settings, platformPages);
+
+        verify(crawlerService, never()).crawlPlatformQuerySlice(eq("Indeed"), any(), any(), eq("Full Stack Developer"), eq(2), anyInt());
+        verify(crawlerService, never()).crawlPlatformQuerySlice(eq("Indeed"), any(), any(), eq("Java Developer"), eq(2), anyInt());
+        verify(crawlerService).crawlPlatformQuerySlice("Naukri", naukriPage, context, "Full Stack Developer", 0, 10);
+        verify(crawlerService).crawlPlatformQuerySlice("Naukri", naukriPage, context, "Java Developer", 0, 10);
+    }
 }

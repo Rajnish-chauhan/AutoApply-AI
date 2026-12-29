@@ -33,10 +33,11 @@ An enterprise-grade, full-stack **Autonomous Job Search, ATS Form Autofill, AI E
 
 ## Core Capabilities
 
-- **Autonomous Multi-Platform Job Discovery & Application**
-  - Searches **Indeed**, **Naukri**, **LinkedIn**, and web career portals via persistent Playwright browser sessions with human-paced random delays and configurable daily safety caps (`Account Safety Mode`).
-  - **3-Layer Form Autofill**: Resolves screening questions from the candidate `QA Vault` first, falls back to Spring AI form inference, and routes low-confidence edge cases into the human-in-the-loop **Review Queue** (`Doubt Queue`).
-  - Background **Status Tracker** scans applied portals and supports RFC-4180 **CSV Export** on **Applications**.
+- **Autonomous Multi-Platform Job Discovery & UI Application**
+  - Searches recent postings (1–2 day window) sequentially across **Indeed**, **Naukri**, **LinkedIn**, and public **Web Search** career portals using persistent Playwright Microsoft Edge sessions (`profileLock`, max 1–2 tabs, pagination loop guard, human-paced delays, and optional `Account Safety Mode` daily caps) without unsupported Edge CLI warning flags.
+  - Enforces **Job Search Filters** (`JobSearchFilterService`) before applying, supports **Apply Selected** batch queueing (`POST /api/jobs/apply-selected`), and follows multi-strategy UI paths (portal Easy Apply, external career websites, and embedded ATS iframes).
+  - **3-Layer Form Autofill**: Resolves screening questions from the candidate `QA Vault` (including fresher `0/1` skill-experience inference, resume-first preferred locations, nested LinkedIn SDUI radio groups, and Naukri chatbot recovery), falls back to Spring AI form inference, and routes mandatory login/signup gates into the human-in-the-loop **Review Queue**.
+  - Background **Status Tracker** syncs portal outcomes and **Applications** exports formatted **PDF Reports** with clickable job links (`OpenPDF`) alongside backend CSV export.
 
 - **Dual-Engine Runtime AI (`Spring AI 2.1.1`)**
   - Hot-switches at runtime between **Local Ollama** (`qwen2.5-coder:7b` / any pulled model) and **Cloud Providers** (**OpenAI**, **Google Gemini**, **Anthropic Claude**, **DeepSeek**, **Groq**, **OpenRouter**, or custom OpenAI-compatible REST endpoints) with automatic API-key prefix detection and live connection verification.
@@ -57,7 +58,7 @@ An enterprise-grade, full-stack **Autonomous Job Search, ATS Form Autofill, AI E
 | Architectural Decision | Why It Matters |
 |---|---|
 | **Purpose-Driven Polyglot Persistence** | Separated OLTP relational entities (**PostgreSQL** `@Primary`: profiles, settings, jobs, encrypted credentials), outreach CRM & analytics (**MySQL**: contacts, email logs, working drafts, daily snapshots), document/chunk stores (**MongoDB**: PDF resumes, scraped JDs, RAG chat, logs), and hot-path rate limiting/dedup (**Redis**). |
-| **Java 25 Virtual Threads + Playwright Thread Affinity** | `spring.threads.virtual.enabled=true` keeps API & I/O responsive while `BotOrchestratorService` executes all `Playwright` `BrowserContext` / `Page` operations strictly on the owning automation thread with an approved-job drain queue. |
+| **Java 25 Virtual Threads + Playwright Thread Affinity** | `spring.threads.virtual.enabled=true` keeps API & I/O responsive while `BotOrchestratorService` and `PlaywrightBrowserManager` enforce `profileLock` single-thread Playwright affinity, sandboxed Edge launch without unsupported blink flags, tab cleanup, and pagination loop guards. |
 | **AES-256-GCM Credential Encryption** | `CryptoService` encrypts portal passwords, SMTP secrets, and Cloud AI API keys at rest with authenticated AES-256-GCM before persisting to PostgreSQL (`GET` responses return boolean presence flags, never raw secrets). |
 | **Domain Separation: Drafts vs. Telemetry** | Working emails (`OutreachDraft`) support full upsert/edit/delete lifecycles in MySQL without polluting immutable send logs (`OutreachEmailLog`), auto-cleaning drafts upon successful SMTP dispatch. |
 | **Boundary Validation & ProblemDetails** | Jakarta Bean Validation (`@Valid`, `@Email`, `@Min/@Max`, `@Pattern`) on request records backed by a global `@RestControllerAdvice` emitting RFC-9457/7807 `ProblemDetail` error payloads. |
@@ -127,15 +128,15 @@ AutoApply-AI/
 │   └── src/
 │       ├── main/
 │       │   ├── java/com/autoapply/
-│       │   │   ├── ai/                      # DynamicAiClientFactory, Evaluator, Outreach, RAG Chat, Prompts
-│       │   │   ├── automation/              # BotOrchestrator, PlaywrightManager, Crawler, Autofiller, Tracker
-│       │   │   ├── config/                  # Dual JPA (Postgres & MySQL), Mongo, Redis, WebSocket, CORS
+│       │   │   ├── ai/                      # AiFormAnswer, Evaluator, Outreach, RAG Chat, Status, DynamicClientFactory, Prompts
+│       │   │   ├── automation/              # BotOrchestrator, BotStateHolder, PlaywrightManager, Crawler, Scraper, Autofiller, Tracker
+│       │   │   ├── config/                  # Dual JPA (Postgres & MySQL), Mongo, Redis, WebMvc, WebSocket, CORS
 │       │   │   ├── domain/
-│       │   │   │   ├── postgres/            # CandidateProfile, SearchSettings, JobApplication, PlatformCredential
+│       │   │   │   ├── postgres/            # CandidateProfile, CandidateQaVault, SearchSettings, JobApplication, PlatformCredential
 │       │   │   │   ├── mysql/               # RecruiterContact, OutreachDraft, OutreachEmailLog, DailyMetricSnapshot
 │       │   │   │   └── mongo/               # ResumeDocument, ScrapedJobDocument, AiChatMessageDocument, BotLogDocument
 │       │   │   ├── security/                # CryptoService (AES-256-GCM)
-│       │   │   ├── service/                 # ResumeParser, TailoredPdf, SmtpOutreach, ContactExtractor, Analytics
+│       │   │   ├── service/                 # ResumeParser, TailoredPdf, SmtpOutreach, ContactExtractor, Filter, Location, Analytics
 │       │   │   └── web/                     # REST Controllers, validated DTO records, GlobalExceptionHandler
 │       │   └── resources/
 │       │       ├── application.yml          # Default multi-DB PostgreSQL + MySQL + MongoDB + Redis config
@@ -153,7 +154,7 @@ AutoApply-AI/
 │       ├── components/
 │       │   ├── common/                      # MarkdownMessage, MetricCard, StatusBadge, TagChipInput, ThemeToggle
 │       │   ├── layout/                      # Sidebar, TopNavbar, StickyPageHeader
-│       │   └── ui/                          # Badge, Button, Card, Input, Switch, Toast, ThemeProvider
+│       │   └── ui/                          # Badge, Button, Card, Input, Switch, Toast, ThemeProvider, themeContext, toastContext
 │       └── pages/                           # Dashboard, History, Suggestions, Approvals, Contacts, Settings, Profile, Credentials
 ├── LICENSE
 └── README.md
@@ -255,7 +256,7 @@ All settings in `backend/.env.example` have safe development defaults and can al
 | Domain | Key Endpoints |
 |---|---|
 | **Dashboard & Bot Control** | `GET /api/dashboard/metrics` · `GET /api/dashboard/ai-status` · `GET /api/dashboard/logs` · `POST /api/dashboard/logs/clear` · `GET /api/dashboard/stream` (SSE) · `POST /api/dashboard/bot/{start\|pause\|stop}` |
-| **Jobs & Review Queue** | `GET /api/jobs/history` · `GET /api/jobs/suggestions` · `POST /api/jobs/suggestions/{id}/mark-applied` · `GET /api/jobs/approvals` · `POST /api/jobs/approvals/{id}/{approve\|reject}` · `POST /api/jobs/tracker/scan` · `GET /api/jobs/export/csv` |
+| **Jobs & Review Queue** | `GET /api/jobs/history` · `GET /api/jobs/suggestions` · `POST /api/jobs/suggestions/{id}/mark-applied` · `GET /api/jobs/approvals` · `POST /api/jobs/approvals/{id}/{approve\|reject}` · `POST /api/jobs/apply-selected` · `POST /api/jobs/tracker/scan` · `GET /api/jobs/export/pdf` · `GET /api/jobs/export/csv` |
 | **Recruiter Outreach & Drafts** | `GET /api/contacts` · `POST /api/contacts/{id}/pitch` · `GET /api/contacts/smtp-status` · `GET /api/contacts/drafts` · `POST /api/contacts/drafts` · `DELETE /api/contacts/drafts/{id}` · `POST /api/contacts/send-email` · `GET /api/contacts/outreach-logs` |
 | **Profile & Resume PDF** | `GET /api/profile` · `PUT /api/profile` · `POST /api/profile/resume/upload` |
 | **Credentials & SMTP Verify** | `GET /api/credentials` · `PUT /api/credentials` · `POST /api/credentials/smtp/test` |
@@ -266,7 +267,7 @@ All settings in `backend/.env.example` have safe development defaults and can al
 
 ## Testing & Verification
 
-- **Backend Suite** (25 unit & `@SpringBootTest` MockMvc integration tests covering Dual-JPA H2 compatibility, AES-256-GCM cryptography, profile/QA validation, multipart PDF upload/parsing, SMTP port/format/handshake guards, outreach drafts, AI prompt isolation, and OpenPDF export):
+- **Backend Suite** (68 unit & `@SpringBootTest` MockMvc integration tests across 16 test classes covering Dual-JPA H2 compatibility, AES-256-GCM cryptography, profile/QA validation, multipart PDF upload/parsing, SMTP port/format/handshake guards, outreach drafts, AI prompt isolation, OpenPDF report/resume export, job search filters, form autofill, pagination loop guards, and browser session locking):
   ```bash
   cd backend
   ./mvnw -B test

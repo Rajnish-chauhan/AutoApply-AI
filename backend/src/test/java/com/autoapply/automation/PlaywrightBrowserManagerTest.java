@@ -139,6 +139,35 @@ class PlaywrightBrowserManagerTest {
         assertTrue(reacquired.get(), "Released Edge profile lock should be cleanly acquirable");
     }
 
+    @Test
+    void persistentLaunchOptionsExcludeUnsupportedBlinkFlagAndSandboxDisabledArgs() {
+        var withDebug = browserManager.buildPersistentContextOptions(true);
+        var withoutDebug = browserManager.buildPersistentContextOptions(false);
+
+        assertNotNull(withDebug.args);
+        assertTrue(withDebug.args.contains("--remote-debugging-port=9222"));
+        assertFalse(withDebug.args.stream().anyMatch(a -> a.contains("disable-blink-features")));
+        assertFalse(withDebug.args.stream().anyMatch(a -> a.contains("no-sandbox")));
+        assertTrue(Boolean.TRUE.equals(withDebug.chromiumSandbox));
+        assertNotNull(withDebug.ignoreDefaultArgs);
+        assertTrue(withDebug.ignoreDefaultArgs.contains("--enable-automation"));
+
+        assertTrue(withoutDebug.args == null || withoutDebug.args.isEmpty());
+    }
+
+    @Test
+    void gotoWithRetryDoesNotReloadWhenRedirectSettledOnTargetHost() {
+        Page page = mock(Page.class);
+        when(page.isClosed()).thenReturn(false);
+        when(page.url()).thenReturn("https://in.indeed.com/jobs?q=java");
+        when(page.navigate(anyString(), any()))
+                .thenThrow(new RuntimeException("net::ERR_ABORTED at https://in.indeed.com/jobs?q=java"));
+
+        browserManager.gotoWithRetry(page, "https://in.indeed.com/jobs?q=java", 2);
+
+        verify(page, times(1)).navigate(anyString(), any());
+    }
+
     private Page mockPage(String url, String bodyText, int locatorCount) {
         Page page = mock(Page.class);
         Locator emptyOrPopulated = mock(Locator.class);

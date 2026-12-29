@@ -35,6 +35,7 @@ public class PlatformCrawlerService {
     private final BotLogService botLogService;
     private final Path screenshotsDir;
     private final java.util.concurrent.atomic.AtomicInteger sessionApplyStreak = new java.util.concurrent.atomic.AtomicInteger(0);
+    private final java.util.Map<String, java.util.Set<String>> seenPaginationCardsByQuery = new java.util.concurrent.ConcurrentHashMap<>();
 
     public PlatformCrawlerService(
             BotStateHolder stateHolder,
@@ -68,17 +69,27 @@ public class PlatformCrawlerService {
             int unseenProcessed,
             boolean blockedByHumanGate,
             boolean safetyLimitReached,
-            boolean pageExhausted) {
+            boolean pageExhausted,
+            boolean endOfResults) {
         public CrawlSliceResult(
                 int listingsFound,
                 int unseenProcessed,
                 boolean blockedByHumanGate,
                 boolean safetyLimitReached) {
-            this(listingsFound, unseenProcessed, blockedByHumanGate, safetyLimitReached, true);
+            this(listingsFound, unseenProcessed, blockedByHumanGate, safetyLimitReached, true, false);
+        }
+
+        public CrawlSliceResult(
+                int listingsFound,
+                int unseenProcessed,
+                boolean blockedByHumanGate,
+                boolean safetyLimitReached,
+                boolean pageExhausted) {
+            this(listingsFound, unseenProcessed, blockedByHumanGate, safetyLimitReached, pageExhausted, false);
         }
 
         public static CrawlSliceResult empty() {
-            return new CrawlSliceResult(0, 0, false, false, true);
+            return new CrawlSliceResult(0, 0, false, false, true, true);
         }
     }
 
@@ -837,6 +848,7 @@ public class PlatformCrawlerService {
 
         int totalFound = 0;
         int unseenProcessed = 0;
+        boolean anyLocationHadFreshPage = false;
 
         for (String loc : locations) {
             checkPause();
@@ -900,46 +912,63 @@ public class PlatformCrawlerService {
                 continue;
             }
 
+            List<LinkedInCardSnapshot> snapshots = new ArrayList<>();
+            List<String> pageCardKeys = new ArrayList<>();
             for (Locator card : cards) {
+                try {
+                    Locator titleEl = card.locator("a.jcs-JobTitle");
+                    if (titleEl.count() == 0) continue;
+                    String title = titleEl.innerText().trim();
+                    String href = titleEl.getAttribute("href");
+                    if (href == null || href.isBlank()) continue;
+                    if (href.startsWith("/")) href = "https://in.indeed.com" + href;
+
+                    Locator compEl = card.locator("[data-testid='company-name']");
+                    String company = compEl.count() > 0 ? compEl.innerText().trim() : "Unknown Company";
+                    Locator locEl = card.locator("[data-testid='text-location'], div.companyLocation");
+                    String cardLoc = locEl.count() > 0 ? locEl.first().innerText().trim() : "";
+
+                    snapshots.add(new LinkedInCardSnapshot(href, title, company, cardLoc));
+                    pageCardKeys.add(buildPaginationCardKey(company, title, href));
+                } catch (Exception ignored) {
+                }
+            }
+
+            if (registerOrDetectRepeatedSearchPage("Indeed", query, loc, pageNum, pageCardKeys)) {
+                botLogService.info("INDEED", "Search pagination repeated earlier results for '" + query + "' (Page " + (pageNum + 1) + ") — moving to next query/platform.");
+                continue;
+            }
+            anyLocationHadFreshPage = true;
+
+            for (LinkedInCardSnapshot snap : snapshots) {
                 checkPause();
                 if (!stateHolder.isBotRunning() || unseenProcessed >= cap) break;
                 if (checkSafetyLimit()) {
                     return new CrawlSliceResult(totalFound, unseenProcessed, false, true);
                 }
 
-                Locator titleEl = card.locator("a.jcs-JobTitle");
-                if (titleEl.count() == 0) continue;
-                String title = titleEl.innerText().trim();
-                String href = titleEl.getAttribute("href");
-                if (href == null || href.isBlank()) continue;
-                if (href.startsWith("/")) href = "https://in.indeed.com" + href;
-
-                Locator compEl = card.locator("[data-testid='company-name']");
-                String company = compEl.count() > 0 ? compEl.innerText().trim() : "Unknown Company";
-                Locator locEl = card.locator("[data-testid='text-location'], div.companyLocation");
-                String cardLoc = locEl.count() > 0 ? locEl.first().innerText().trim() : "";
-
-                if (jobApplicationService.isAlreadySeen(href, title, company)) {
-                    botLogService.info("INDEED", "Skipped duplicate listing: " + title + " at " + company);
+                if (jobApplicationService.isAlreadySeen(snap.canonicalHref(), snap.title(), snap.company())) {
+                    botLogService.info("INDEED", "Skipped duplicate listing: " + snap.title() + " at " + snap.company());
                     continue;
                 }
                 JobSearchFilterService.FilterDecision cardDecision = jobSearchFilterService.evaluateTitleAndCard(
-                        "Indeed", query, title, cardLoc, settings);
+                        "Indeed", query, snap.title(), snap.cardLoc(), settings);
                 if (!cardDecision.allowed()) {
-                    botLogService.info("FILTER", "Indeed skipped '" + title + "': " + cardDecision.reason());
-                    jobApplicationService.saveOrUpdate(href, title, company, "Indeed", "Skipped", cardDecision.reason(), 0, cardDecision.reason(), null, null);
+                    botLogService.info("FILTER", "Indeed skipped '" + snap.title() + "': " + cardDecision.reason());
+                    jobApplicationService.saveOrUpdate(snap.canonicalHref(), snap.title(), snap.company(), "Indeed", "Skipped", cardDecision.reason(), 0, cardDecision.reason(), null, null);
                     continue;
                 }
                 unseenProcessed++;
 
                 boolean humanGateHit = inspectAndEvaluateListing(
-                        "Indeed", query, title, company, cardLoc, href, "#jobDescriptionText", context);
+                        "Indeed", query, snap.title(), snap.company(), snap.cardLoc(), snap.canonicalHref(), "#jobDescriptionText", context);
                 if (humanGateHit) {
-                    return new CrawlSliceResult(totalFound, unseenProcessed, true, false, false);
+                    return new CrawlSliceResult(totalFound, unseenProcessed, true, false, false, false);
                 }
             }
         }
-        return new CrawlSliceResult(totalFound, unseenProcessed, false, false, unseenProcessed < cap);
+        boolean endOfResults = pageNum > 0 && !anyLocationHadFreshPage && unseenProcessed == 0;
+        return new CrawlSliceResult(totalFound, unseenProcessed, false, false, unseenProcessed < cap, endOfResults);
     }
 
     public CrawlSliceResult crawlNaukriQuerySlice(Page page, BrowserContext context, String query, int pageNum, int sliceLimit) {
@@ -951,6 +980,7 @@ public class PlatformCrawlerService {
 
         int totalFound = 0;
         int unseenProcessed = 0;
+        boolean anyLocationHadFreshPage = false;
 
         for (String loc : locations) {
             checkPause();
@@ -1011,45 +1041,62 @@ public class PlatformCrawlerService {
                 continue;
             }
 
+            List<LinkedInCardSnapshot> snapshots = new ArrayList<>();
+            List<String> pageCardKeys = new ArrayList<>();
             for (Locator card : cards) {
+                try {
+                    Locator titleEl = card.locator("a.title, a.job-title");
+                    if (titleEl.count() == 0) continue;
+                    String title = titleEl.innerText().trim();
+                    String href = titleEl.getAttribute("href");
+                    if (href == null || href.isBlank()) continue;
+
+                    Locator compEl = card.locator("a.comp-name, .companyName");
+                    String company = compEl.count() > 0 ? compEl.innerText().trim() : "Unknown Company";
+                    Locator locEl = card.locator("span.locWdth, .loc-wrap, span[class*='loc']");
+                    String cardLoc = locEl.count() > 0 ? locEl.first().innerText().trim() : "";
+
+                    snapshots.add(new LinkedInCardSnapshot(href, title, company, cardLoc));
+                    pageCardKeys.add(buildPaginationCardKey(company, title, href));
+                } catch (Exception ignored) {
+                }
+            }
+
+            if (registerOrDetectRepeatedSearchPage("Naukri", query, loc, pageNum, pageCardKeys)) {
+                botLogService.info("NAUKRI", "Search pagination repeated earlier results for '" + query + "' (Page " + (pageNum + 1) + ") — moving to next query/platform.");
+                continue;
+            }
+            anyLocationHadFreshPage = true;
+
+            for (LinkedInCardSnapshot snap : snapshots) {
                 checkPause();
                 if (!stateHolder.isBotRunning() || unseenProcessed >= cap) break;
                 if (checkSafetyLimit()) {
                     return new CrawlSliceResult(totalFound, unseenProcessed, false, true);
                 }
 
-                Locator titleEl = card.locator("a.title, a.job-title");
-                if (titleEl.count() == 0) continue;
-                String title = titleEl.innerText().trim();
-                String href = titleEl.getAttribute("href");
-                if (href == null || href.isBlank()) continue;
-
-                Locator compEl = card.locator("a.comp-name, .companyName");
-                String company = compEl.count() > 0 ? compEl.innerText().trim() : "Unknown Company";
-                Locator locEl = card.locator("span.locWdth, .loc-wrap, span[class*='loc']");
-                String cardLoc = locEl.count() > 0 ? locEl.first().innerText().trim() : "";
-
-                if (jobApplicationService.isAlreadySeen(href, title, company)) {
-                    botLogService.info("NAUKRI", "Skipped duplicate listing: " + title + " at " + company);
+                if (jobApplicationService.isAlreadySeen(snap.canonicalHref(), snap.title(), snap.company())) {
+                    botLogService.info("NAUKRI", "Skipped duplicate listing: " + snap.title() + " at " + snap.company());
                     continue;
                 }
                 JobSearchFilterService.FilterDecision cardDecision = jobSearchFilterService.evaluateTitleAndCard(
-                        "Naukri", query, title, cardLoc, settings);
+                        "Naukri", query, snap.title(), snap.cardLoc(), settings);
                 if (!cardDecision.allowed()) {
-                    botLogService.info("FILTER", "Naukri skipped '" + title + "': " + cardDecision.reason());
-                    jobApplicationService.saveOrUpdate(href, title, company, "Naukri", "Skipped", cardDecision.reason(), 0, cardDecision.reason(), null, null);
+                    botLogService.info("FILTER", "Naukri skipped '" + snap.title() + "': " + cardDecision.reason());
+                    jobApplicationService.saveOrUpdate(snap.canonicalHref(), snap.title(), snap.company(), "Naukri", "Skipped", cardDecision.reason(), 0, cardDecision.reason(), null, null);
                     continue;
                 }
                 unseenProcessed++;
 
                 boolean humanGateHit = inspectAndEvaluateListing(
-                        "Naukri", query, title, company, cardLoc, href, ".job-desc, .jd-header-title, #jobDescriptionText", context);
+                        "Naukri", query, snap.title(), snap.company(), snap.cardLoc(), snap.canonicalHref(), ".job-desc, .jd-header-title, #jobDescriptionText", context);
                 if (humanGateHit) {
-                    return new CrawlSliceResult(totalFound, unseenProcessed, true, false, false);
+                    return new CrawlSliceResult(totalFound, unseenProcessed, true, false, false, false);
                 }
             }
         }
-        return new CrawlSliceResult(totalFound, unseenProcessed, false, false, unseenProcessed < cap);
+        boolean endOfResults = pageNum > 0 && !anyLocationHadFreshPage && unseenProcessed == 0;
+        return new CrawlSliceResult(totalFound, unseenProcessed, false, false, unseenProcessed < cap, endOfResults);
     }
 
     public CrawlSliceResult crawlLinkedInQuerySlice(Page page, BrowserContext context, String query, int pageNum, int sliceLimit) {
@@ -1060,6 +1107,7 @@ public class PlatformCrawlerService {
 
         int totalFound = 0;
         int unseenProcessed = 0;
+        boolean anyLocationHadFreshPage = false;
 
         for (String loc : locations) {
             checkPause();
@@ -1116,41 +1164,54 @@ public class PlatformCrawlerService {
                 if (!viewLinks.isEmpty()) {
                     botLogService.info("LINKEDIN", "Found " + viewLinks.size() + " direct job links on search page.");
                     java.util.Set<String> seenLinks = new java.util.HashSet<>();
+                    List<String> directCardKeys = new ArrayList<>();
                     for (Locator link : viewLinks) {
-                        checkPause();
-                        if (!stateHolder.isBotRunning() || unseenProcessed >= cap) break;
-                        if (checkSafetyLimit()) {
-                            return new CrawlSliceResult(totalFound, unseenProcessed, false, true);
-                        }
                         try {
                             String rawHref = link.getAttribute("href");
                             if (rawHref == null || rawHref.isBlank()) continue;
                             if (rawHref.startsWith("/")) rawHref = "https://www.linkedin.com" + rawHref;
-                            String canonicalHref = JobApplicationService.canonicalizeUrl(rawHref);
-                            if (!seenLinks.add(canonicalHref)) continue;
-
-                            String title = link.innerText().trim().split("\\R")[0];
-                            if (title.isBlank()) title = "Software Role";
-                            if (jobApplicationService.isAlreadySeen(canonicalHref, title, null)) continue;
-
-                            JobSearchFilterService.FilterDecision cardDecision = jobSearchFilterService.evaluateTitleAndCard(
-                                    "LinkedIn", query, title, "", settings);
-                            if (!cardDecision.allowed()) {
-                                botLogService.info("FILTER", "LinkedIn skipped '" + title + "': " + cardDecision.reason());
-                                jobApplicationService.saveOrUpdate(canonicalHref, title, "LinkedIn Employer", "LinkedIn", "Skipped", cardDecision.reason(), 0, cardDecision.reason(), null, null);
-                                continue;
-                            }
-
-                            totalFound++;
-                            unseenProcessed++;
-                            boolean humanGateHit = inspectAndEvaluateListing(
-                                    "LinkedIn", query, title, "LinkedIn Employer", "", canonicalHref,
-                                    ".jobs-description__content, .jobs-box__html-content, #job-details, .jobs-description, .show-more-less-html__markup, div[class*='description']",
-                                    context);
-                            if (humanGateHit) {
-                                return new CrawlSliceResult(totalFound, unseenProcessed, true, false);
-                            }
+                            directCardKeys.add(JobApplicationService.canonicalizeUrl(rawHref));
                         } catch (Exception ignored) {
+                        }
+                    }
+                    if (!registerOrDetectRepeatedSearchPage("LinkedIn-links", query, loc, pageNum, directCardKeys)) {
+                        anyLocationHadFreshPage = true;
+                        for (Locator link : viewLinks) {
+                            checkPause();
+                            if (!stateHolder.isBotRunning() || unseenProcessed >= cap) break;
+                            if (checkSafetyLimit()) {
+                                return new CrawlSliceResult(totalFound, unseenProcessed, false, true);
+                            }
+                            try {
+                                String rawHref = link.getAttribute("href");
+                                if (rawHref == null || rawHref.isBlank()) continue;
+                                if (rawHref.startsWith("/")) rawHref = "https://www.linkedin.com" + rawHref;
+                                String canonicalHref = JobApplicationService.canonicalizeUrl(rawHref);
+                                if (!seenLinks.add(canonicalHref)) continue;
+
+                                String title = link.innerText().trim().split("\\R")[0];
+                                if (title.isBlank()) title = "Software Role";
+                                if (jobApplicationService.isAlreadySeen(canonicalHref, title, null)) continue;
+
+                                JobSearchFilterService.FilterDecision cardDecision = jobSearchFilterService.evaluateTitleAndCard(
+                                        "LinkedIn", query, title, "", settings);
+                                if (!cardDecision.allowed()) {
+                                    botLogService.info("FILTER", "LinkedIn skipped '" + title + "': " + cardDecision.reason());
+                                    jobApplicationService.saveOrUpdate(canonicalHref, title, "LinkedIn Employer", "LinkedIn", "Skipped", cardDecision.reason(), 0, cardDecision.reason(), null, null);
+                                    continue;
+                                }
+
+                                totalFound++;
+                                unseenProcessed++;
+                                boolean humanGateHit = inspectAndEvaluateListing(
+                                        "LinkedIn", query, title, "LinkedIn Employer", "", canonicalHref,
+                                        ".jobs-description__content, .jobs-box__html-content, #job-details, .jobs-description, .show-more-less-html__markup, div[class*='description']",
+                                        context);
+                                if (humanGateHit) {
+                                    return new CrawlSliceResult(totalFound, unseenProcessed, true, false);
+                                }
+                            } catch (Exception ignored) {
+                            }
                         }
                     }
                     continue;
@@ -1163,41 +1224,55 @@ public class PlatformCrawlerService {
                     guestJobs = jobScraperService.fastScrapeJobs(query, searchLoc, 25, pageNum * 25, false, settings);
                 }
                 totalFound += guestJobs.size();
-                for (JobScraperService.ScrapedJobResult item : guestJobs) {
-                    checkPause();
-                    if (!stateHolder.isBotRunning() || unseenProcessed >= cap) break;
-                    if (checkSafetyLimit()) {
-                        return new CrawlSliceResult(totalFound, unseenProcessed, false, true);
-                    }
-                    String targetHref = JobApplicationService.canonicalizeUrl(item.url());
-                    if (jobApplicationService.isAlreadySeen(targetHref, item.title(), item.company())) {
-                        continue;
-                    }
-                    JobSearchFilterService.FilterDecision cardDecision = jobSearchFilterService.evaluateTitleAndCard(
-                            "LinkedIn", query, item.title(), item.location(), settings);
-                    if (!cardDecision.allowed()) {
-                        botLogService.info("FILTER", "LinkedIn skipped '" + item.title() + "': " + cardDecision.reason());
-                        jobApplicationService.saveOrUpdate(targetHref, item.title(), item.company(), "LinkedIn", "Skipped", cardDecision.reason(), 0, cardDecision.reason(), null, null);
-                        continue;
-                    }
-                    unseenProcessed++;
-                    boolean humanGateHit = inspectAndEvaluateListing(
-                            "LinkedIn", query, item.title(), item.company(), item.location(), targetHref,
-                            ".jobs-description__content, .jobs-box__html-content, #job-details, .jobs-description, .show-more-less-html__markup, div[class*='description']",
-                            context);
-                    if (humanGateHit) {
-                        return new CrawlSliceResult(totalFound, unseenProcessed, true, false);
+                List<String> guestKeys = guestJobs.stream()
+                        .map(item -> buildPaginationCardKey(item.company(), item.title(), item.url()))
+                        .toList();
+                if (!registerOrDetectRepeatedSearchPage("LinkedIn-guest", query, loc, pageNum, guestKeys)) {
+                    anyLocationHadFreshPage = true;
+                    for (JobScraperService.ScrapedJobResult item : guestJobs) {
+                        checkPause();
+                        if (!stateHolder.isBotRunning() || unseenProcessed >= cap) break;
+                        if (checkSafetyLimit()) {
+                            return new CrawlSliceResult(totalFound, unseenProcessed, false, true);
+                        }
+                        String targetHref = JobApplicationService.canonicalizeUrl(item.url());
+                        if (jobApplicationService.isAlreadySeen(targetHref, item.title(), item.company())) {
+                            continue;
+                        }
+                        JobSearchFilterService.FilterDecision cardDecision = jobSearchFilterService.evaluateTitleAndCard(
+                                "LinkedIn", query, item.title(), item.location(), settings);
+                        if (!cardDecision.allowed()) {
+                            botLogService.info("FILTER", "LinkedIn skipped '" + item.title() + "': " + cardDecision.reason());
+                            jobApplicationService.saveOrUpdate(targetHref, item.title(), item.company(), "LinkedIn", "Skipped", cardDecision.reason(), 0, cardDecision.reason(), null, null);
+                            continue;
+                        }
+                        unseenProcessed++;
+                        boolean humanGateHit = inspectAndEvaluateListing(
+                                "LinkedIn", query, item.title(), item.company(), item.location(), targetHref,
+                                ".jobs-description__content, .jobs-box__html-content, #job-details, .jobs-description, .show-more-less-html__markup, div[class*='description']",
+                                context);
+                        if (humanGateHit) {
+                            return new CrawlSliceResult(totalFound, unseenProcessed, true, false);
+                        }
                     }
                 }
                 continue;
             }
 
             java.util.Set<String> seenCardUrls = new java.util.HashSet<>();
-            int processedNow = processLinkedInCardList(
-                    cards, seenCardUrls, context, query, settings, unseenProcessed, cap, totalFound);
+            List<LinkedInCardSnapshot> easySnapshots = extractLinkedInCardSnapshots(cards, seenCardUrls);
+            boolean easyRepeated = registerOrDetectRepeatedSearchPage(
+                    widenedToBroad ? "LinkedIn-broad" : "LinkedIn-easy",
+                    query, loc, pageNum, toLinkedInSignatureKeys(easySnapshots));
+            if (easyRepeated) {
+                botLogService.info("LINKEDIN", "Search pagination repeated earlier results for '" + query + "' (Page " + (pageNum + 1) + ") — moving to next query/platform.");
+                continue;
+            }
+            anyLocationHadFreshPage = true;
+            int processedNow = processLinkedInSnapshots(
+                    easySnapshots, context, query, settings, unseenProcessed, cap);
             if (processedNow < 0) {
-                // -1 signals human gate or safety cap reached inside card processing
-                return new CrawlSliceResult(totalFound, cap, processedNow == -2, processedNow == -3, false);
+                return new CrawlSliceResult(totalFound, cap, processedNow == -2, processedNow == -3, false, false);
             }
             unseenProcessed = processedNow;
 
@@ -1211,34 +1286,72 @@ public class PlatformCrawlerService {
                     }
                     List<Locator> broadCards = locateLinkedInCards(page);
                     totalFound += broadCards.size();
-                    int afterBroad = processLinkedInCardList(
-                            broadCards, seenCardUrls, context, query, settings, unseenProcessed, cap, totalFound);
-                    if (afterBroad < 0) {
-                        return new CrawlSliceResult(totalFound, cap, afterBroad == -2, afterBroad == -3, false);
+                    List<LinkedInCardSnapshot> broadSnapshots = extractLinkedInCardSnapshots(broadCards, seenCardUrls);
+                    if (!registerOrDetectRepeatedSearchPage("LinkedIn-broad", query, loc, pageNum, toLinkedInSignatureKeys(broadSnapshots))) {
+                        anyLocationHadFreshPage = true;
+                        int afterBroad = processLinkedInSnapshots(
+                                broadSnapshots, context, query, settings, unseenProcessed, cap);
+                        if (afterBroad < 0) {
+                            return new CrawlSliceResult(totalFound, cap, afterBroad == -2, afterBroad == -3, false, false);
+                        }
+                        unseenProcessed = afterBroad;
                     }
-                    unseenProcessed = afterBroad;
                 }
             }
         }
         boolean pageExhausted = unseenProcessed < cap;
-        return new CrawlSliceResult(totalFound, unseenProcessed, false, false, pageExhausted);
+        boolean endOfResults = pageNum > 0 && !anyLocationHadFreshPage && unseenProcessed == 0;
+        return new CrawlSliceResult(totalFound, unseenProcessed, false, false, pageExhausted, endOfResults);
     }
 
     private record LinkedInCardSnapshot(String canonicalHref, String title, String company, String cardLoc) {
     }
 
-    /**
-     * Returns updated unseenProcessed count, or -2 (human gate hit) / -3 (safety limit hit).
-     */
-    private int processLinkedInCardList(
+    private String buildPaginationCardKey(String company, String title, String href) {
+        String sig = JobApplicationService.normalizeJobSignature(company, title);
+        if (sig != null && !sig.isBlank()) {
+            return sig;
+        }
+        return JobApplicationService.canonicalizeUrl(href);
+    }
+
+    private List<String> toLinkedInSignatureKeys(List<LinkedInCardSnapshot> snapshots) {
+        return snapshots.stream()
+                .map(s -> s.canonicalHref() != null && !s.canonicalHref().isBlank()
+                        ? s.canonicalHref()
+                        : buildPaginationCardKey(s.company(), s.title(), ""))
+                .toList();
+    }
+
+    private boolean registerOrDetectRepeatedSearchPage(
+            String platformKey, String query, String loc, int pageNum, List<String> pageCardKeys) {
+        String key = (platformKey != null ? platformKey.toLowerCase() : "") + "|"
+                + (query != null ? query.trim().toLowerCase() : "") + "|"
+                + (loc != null ? loc.trim().toLowerCase() : "");
+        if (pageNum <= 0) {
+            seenPaginationCardsByQuery.put(key, pageCardKeys != null
+                    ? new java.util.HashSet<>(pageCardKeys)
+                    : new java.util.HashSet<>());
+            return false;
+        }
+        java.util.Set<String> seenEarlier = seenPaginationCardsByQuery.computeIfAbsent(key, k -> new java.util.HashSet<>());
+        if (pageCardKeys == null || pageCardKeys.isEmpty()) {
+            return true;
+        }
+        int matched = 0;
+        for (String cardKey : pageCardKeys) {
+            if (seenEarlier.contains(cardKey)) {
+                matched++;
+            }
+        }
+        seenEarlier.addAll(pageCardKeys);
+        return matched == pageCardKeys.size()
+                || (pageCardKeys.size() >= 3 && matched * 10 >= pageCardKeys.size() * 9);
+    }
+
+    private List<LinkedInCardSnapshot> extractLinkedInCardSnapshots(
             List<Locator> cards,
-            java.util.Set<String> seenCardUrls,
-            BrowserContext context,
-            String activeQuery,
-            SearchSettings settings,
-            int unseenProcessed,
-            int cap,
-            int totalFound) {
+            java.util.Set<String> seenCardUrls) {
         List<LinkedInCardSnapshot> snapshots = new ArrayList<>();
         for (Locator card : cards) {
             if (!stateHolder.isBotRunning()) {
@@ -1304,7 +1417,19 @@ public class PlatformCrawlerService {
             } catch (Exception ignored) {
             }
         }
+        return snapshots;
+    }
 
+    /**
+     * Returns updated unseenProcessed count, or -2 (human gate hit) / -3 (safety limit hit).
+     */
+    private int processLinkedInSnapshots(
+            List<LinkedInCardSnapshot> snapshots,
+            BrowserContext context,
+            String activeQuery,
+            SearchSettings settings,
+            int unseenProcessed,
+            int cap) {
         for (LinkedInCardSnapshot snap : snapshots) {
             checkPause();
             if (!stateHolder.isBotRunning() || unseenProcessed >= cap) {

@@ -359,6 +359,7 @@ public class BotOrchestratorService {
                 }
                 int processedForKey = 0;
                 int activePageNum = 0;
+                int consecutiveZeroNewPages = 0;
 
                 for (int pass = 0; pass < maxPagesForPlatform && stateHolder.isBotRunning(); pass++) {
                     int remaining = maxJobs == Integer.MAX_VALUE
@@ -401,8 +402,18 @@ public class BotOrchestratorService {
                         maxPerQueryReached = true;
                         break;
                     }
-                    if (result.listingsFound() == 0) {
+                    if (result.listingsFound() == 0 || result.endOfResults()) {
                         break;
+                    }
+                    if (result.unseenProcessed() == 0) {
+                        consecutiveZeroNewPages++;
+                        if (consecutiveZeroNewPages >= 2) {
+                            botLogService.info(platform.toUpperCase(),
+                                    "No new listings found across consecutive pages for '" + query + "' — moving on.");
+                            break;
+                        }
+                    } else {
+                        consecutiveZeroNewPages = 0;
                     }
                     if (result.pageExhausted()) {
                         activePageNum++;

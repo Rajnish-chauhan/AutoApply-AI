@@ -45,34 +45,35 @@ public class PlaywrightBrowserManager {
         } catch (Exception ignored) {
         }
 
+        BrowserType.LaunchPersistentContextOptions opts = buildPersistentContextOptions(withRemoteDebug);
+
+        BrowserContext ctx = playwright.chromium().launchPersistentContext(browserProfileDir, opts);
+        try {
+            ctx.addInitScript(
+                    "try { const np = Object.getPrototypeOf(navigator); if (np) { Object.defineProperty(np, 'webdriver', { get: () => undefined, configurable: true }); } } catch (e) {}" +
+                            "try { Object.defineProperty(navigator, 'webdriver', { get: () => undefined, configurable: true }); } catch (e) {}" +
+                            "window.chrome = window.chrome || { runtime: {} };"
+            );
+        } catch (Exception ignored) {
+        }
+        return ctx;
+    }
+
+    BrowserType.LaunchPersistentContextOptions buildPersistentContextOptions(boolean withRemoteDebug) {
         BrowserType.LaunchPersistentContextOptions opts = new BrowserType.LaunchPersistentContextOptions()
                 .setHeadless(false)
                 .setChromiumSandbox(true)
                 .setIgnoreDefaultArgs(List.of("--enable-automation", "--no-sandbox"));
 
         if (withRemoteDebug) {
-            opts.setArgs(List.of(
-                    "--remote-debugging-port=9222",
-                    "--disable-blink-features=AutomationControlled"
-            ));
-        } else {
-            opts.setArgs(List.of("--disable-blink-features=AutomationControlled"));
+            opts.setArgs(List.of("--remote-debugging-port=9222"));
         }
 
         Path edgePath = resolveEdgeExecutablePath();
         if (edgePath != null) {
             opts.setExecutablePath(edgePath);
         }
-
-        BrowserContext ctx = playwright.chromium().launchPersistentContext(browserProfileDir, opts);
-        try {
-            ctx.addInitScript(
-                    "Object.defineProperty(navigator, 'webdriver', { get: () => undefined });" +
-                            "window.chrome = window.chrome || { runtime: {} };"
-            );
-        } catch (Exception ignored) {
-        }
-        return ctx;
+        return opts;
     }
 
     public boolean tryAcquireProfileLock() {
@@ -183,6 +184,13 @@ public class PlaywrightBrowserManager {
                 if (page == null || page.isClosed()) {
                     throw e;
                 }
+                if (isNavigationSettledOnTarget(page, url, e)) {
+                    try {
+                        page.waitForLoadState(com.microsoft.playwright.options.LoadState.DOMCONTENTLOADED);
+                    } catch (Exception ignored) {
+                    }
+                    return;
+                }
                 if (attempt < retries) {
                     botLogService.warn("BROWSER", "Navigation to " + url + " failed: " + e.getMessage() + ". Retrying...");
                     sleepSeconds(3);
@@ -191,6 +199,32 @@ public class PlaywrightBrowserManager {
                     throw e;
                 }
             }
+        }
+    }
+
+    private boolean isNavigationSettledOnTarget(Page page, String targetUrl, Exception e) {
+        if (page == null || page.isClosed() || targetUrl == null || e == null) {
+            return false;
+        }
+        String msg = e.getMessage() != null ? e.getMessage() : "";
+        if (!msg.contains("ERR_ABORTED") && !msg.contains("Timeout")) {
+            return false;
+        }
+        String currentUrl = safeUrl(page);
+        if (!currentUrl.startsWith("http")) {
+            return false;
+        }
+        try {
+            java.net.URI targetUri = java.net.URI.create(targetUrl);
+            java.net.URI currentUri = java.net.URI.create(currentUrl);
+            String targetHost = targetUri.getHost() != null ? targetUri.getHost().toLowerCase() : "";
+            String currentHost = currentUri.getHost() != null ? currentUri.getHost().toLowerCase() : "";
+            if (targetHost.isBlank() || currentHost.isBlank()) {
+                return false;
+            }
+            return currentHost.equals(targetHost) || currentHost.endsWith("." + targetHost) || targetHost.endsWith("." + currentHost);
+        } catch (Exception ignored) {
+            return false;
         }
     }
 
