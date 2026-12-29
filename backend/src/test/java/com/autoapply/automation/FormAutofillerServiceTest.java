@@ -302,4 +302,31 @@ class FormAutofillerServiceTest {
         assertTrue(outcome.submitted(), () -> "Expected retry after transient toast to succeed, got: " + outcome);
         verify(submitFirst, times(2)).click();
     }
+
+    @Test
+    void extractsProfileLinksAndCoercesNoticeOptionsFromResumeWhenProfileBlanksThem() {
+        ResumeParserService resumeParserService = mock(ResumeParserService.class);
+        when(resumeParserService.extractLinkedinFromResume()).thenReturn("https://www.linkedin.com/in/rajnishchauhandeveloper");
+        when(resumeParserService.extractGithubFromResume()).thenReturn("https://github.com/Rajnish-chauhan");
+        when(resumeParserService.extractPortfolioFromResume()).thenReturn("https://rajnishsystems.in");
+
+        FormAutofillerService serviceWithResume = new FormAutofillerService(
+                configurationService, aiFormAnswerService, jobApplicationService, botLogService, resumeParserService);
+
+        CandidateProfile blankLinksProfile = new CandidateProfile();
+        blankLinksProfile.setLinkedinUrl("");
+        blankLinksProfile.setGithubUrl("");
+        blankLinksProfile.setPortfolioUrl("");
+
+        assertEquals(Optional.of("https://www.linkedin.com/in/rajnishchauhandeveloper"),
+                serviceWithResume.matchVault("LinkedIn profile URL*", blankLinksProfile));
+        assertEquals(Optional.of("https://github.com/Rajnish-chauhan"),
+                serviceWithResume.matchVault("GitHub link", blankLinksProfile));
+        assertEquals(Optional.of("https://rajnishsystems.in"),
+                serviceWithResume.matchVault("Personal website / portfolio", blankLinksProfile));
+
+        assertTrue(FormAutofillerService.matchesOption("Less than 30 days", "Immediate"));
+        assertTrue(FormAutofillerService.matchesOption("Yes, I can relocate", "Yes"));
+        assertFalse(FormAutofillerService.matchesOption("Noida", "No"));
+    }
 }

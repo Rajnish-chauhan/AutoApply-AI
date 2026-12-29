@@ -48,14 +48,22 @@ public class AiFormAnswerService {
         String expYears = qa.getExperienceYears() != null ? qa.getExperienceYears().trim() : "0";
         boolean isFresher = expYears.isBlank() || "0".equals(expYears) || "0.0".equals(expYears);
 
-        String resumeSnippet = resumeParserService != null ? resumeParserService.getResumeSummarySnippet(4200) : "";
+        String resumeSnippet = resumeParserService != null ? resumeParserService.getResumeSummarySnippet(5200) : "";
         String resumeLoc = resumeParserService != null ? resumeParserService.extractCandidateLocationFromResume() : "";
+        String linkedinUrl = firstNonBlank(cand.getLinkedinUrl(), resumeParserService != null ? resumeParserService.extractLinkedinFromResume() : "");
+        String githubUrl = firstNonBlank(cand.getGithubUrl(), resumeParserService != null ? resumeParserService.extractGithubFromResume() : "");
+        String portfolioUrl = firstNonBlank(cand.getPortfolioUrl(), resumeParserService != null ? resumeParserService.extractPortfolioFromResume() : "");
+        String email = firstNonBlank(cand.getEmail(), resumeParserService != null ? resumeParserService.extractEmailFromResume() : "");
+        String phone = firstNonBlank(cand.getPhone(), resumeParserService != null ? resumeParserService.extractPhoneFromResume() : "");
         String preferredLocs = settings != null && settings.getPreferredLocations() != null
                 ? String.join(" | ", settings.getPreferredLocations())
                 : "";
-        String contextSnippet = jobContext == null ? "" : jobContext.substring(0, Math.min(jobContext.length(), 1200));
+        String contextSnippet = jobContext == null ? "" : jobContext.substring(0, Math.min(jobContext.length(), 1800));
 
-        String systemInstructions = "Respond ONLY with the concise exact answer for the job application form field, or exact word UNSURE only if impossible to determine.";
+        String systemInstructions = "You fill live job application forms professionally using the candidate's resume, skills, education, and profile. "
+                + "Respond ONLY with the exact ready-to-submit form value in plain text (no markdown, no bullets, no labels). "
+                + "When Options [...] are listed, reply ONLY with the exact chosen option text verbatim. "
+                + "Only reply UNSURE for private personal ID numbers (SSN, Passport, Aadhaar, PAN) absent from the resume.";
 
         String prompt = """
                 Answer this job application form question using the candidate's full resume, profile, preferences, and job context.
@@ -86,21 +94,21 @@ public class AiFormAnswerService {
                 Form Question: "%s"
 
                 Rules:
-                1. Fresher / Experience: Candidate has %s years full-time experience (isFresher=%s). If fresher/0, answer "0" for years of full-time experience, "Yes" for fresher/entry-level questions, and rely truthfully on internships, degree, and projects from the resume (NEVER invent corporate years).
-                2. Education / Degree: Use exact degree details from the resume (e.g. "B.Tech in Computer Science and Engineering" or "Bachelor's degree").
-                3. Last Working Day / Notice: If candidate Notice Period is Immediate and asked for official last working day when serving notice, respond "Immediate" (or "Not serving notice").
-                4. Location Priority: Always use Candidate's Resume Location (%s) as 1st preference for current/home/preferred city questions. Only if the question asks which job/office location to work at or relocate to and Resume Location is not applicable/listed, use the job/company location from Job Context or nearest Preferred Location.
-                5. Numbers & Ratings: If asked for a number (years, salary, notice days), respond with ONLY the number (e.g. "0", "3", "25000"). For rating scales (1 to 10 or 1 to 5), respond ONLY with a single realistic integer in range (7 or 8 for resume skills, 4 for 1-5 scale, etc.).
-                6. Radio Buttons / Dropdown Options: If options are provided inside the question, ALWAYS choose ONLY the single closest exact option text that fits candidate profile + resume + job preferences (e.g., "Immediate Joiner" if Notice Period is Immediate; "Yes" or "No" accurately matching candidate skills in the resume).
-                7. Consent / Yes-No: Respond "Yes" for terms/privacy/consent/relocation/authorization questions unless profile contradicts. Respond concisely (under 20 characters for short fields unless a full explanation/why question).
-                8. Never respond with "UNSURE" for education, skills, years of experience, projects, tools, ratings, relocation, or option-selection questions — synthesize accurately from the resume and profile. Only use UNSURE for genuinely unknown personal IDs (e.g. SSN/passport).
+                1. Fresher & Skills Accuracy: Candidate has %s years full-time experience (isFresher=%s). Answer "0" for full-time corporate work years. For skill/technology questions ("Do you have experience with X?"), inspect the resume's skills, projects, and internship carefully and answer "Yes" when covered by the resume or closely related backend/Java/Spring/AI/DB/Cloud stack, or "No" if completely unrelated.
+                2. Education / University / Current Company: Always extract exact degree, branch, university/college, graduation year, CGPA, and internship company (e.g. OASIS INFOBYTE) directly from the resume. If asked current company/title and fresher with only internships, answer concisely from the resume or "Fresher".
+                3. Last Working Day / Notice: If candidate Notice Period is Immediate, answer "Immediate" (or "0" if a number of days is expected).
+                4. Location Priority: Always use Candidate's Resume Location (%s) as 1st preference for current/home/preferred city questions. Only if Resume Location does not apply or the question asks specifically for the office location on this job, use the job/company location from Job Context or nearest Preferred Location.
+                5. Numbers & Ratings: If asked for years, salary, CGPA, or days, respond with ONLY the clean number (e.g. "0", "3", "25000"). For rating scales (1 to 5 or 1 to 10), reply ONLY with an integer matching the resume (e.g. 4 on 1-5 or 8 on 1-10 for strong resume skills).
+                6. Radio Buttons / Dropdown Options: Always pick and return ONLY the single closest exact option string verbatim from the provided options (e.g., "Immediate Joiner" or "Less than 30 days" if Immediate; "0-1 years" / "Less than 1 year" if fresher).
+                7. Long Text / Headline / Summary / Cover Letter / Source: Write concise, natural, ATS-strong plain text tailored to the role (using candidate links when relevant), and for source/referral questions answer "LinkedIn" or "Job Board".
+                8. Never respond UNSURE for any resume, education, project, skill, experience, city, salary, notice, consent, relocation, cover letter, or option-selection question — answer cleanly and professionally.
 
                 Answer:
                 """.formatted(
                 cand.getFullName(),
-                cand.getEmail(),
+                email,
                 cand.getCountryCode(),
-                cand.getPhone(),
+                phone,
                 skills,
                 expYears,
                 isFresher ? "Yes (Fresher / Entry-level)" : "Experienced",
@@ -111,9 +119,9 @@ public class AiFormAnswerService {
                 qa.getWillingToRelocate(),
                 resumeLoc.isBlank() ? "Not specified in resume" : resumeLoc,
                 preferredLocs.isBlank() ? "India" : preferredLocs,
-                cand.getLinkedinUrl(),
-                cand.getGithubUrl(),
-                cand.getPortfolioUrl(),
+                linkedinUrl,
+                githubUrl,
+                portfolioUrl,
                 resumeSnippet.isBlank() ? "(No resume uploaded)" : resumeSnippet,
                 jobTitle,
                 company,
@@ -127,17 +135,29 @@ public class AiFormAnswerService {
         if (reply == null || reply.isBlank() || reply.startsWith("AI Service unavailable")) {
             return Optional.empty();
         }
-        String cleaned = reply.strip().replaceAll("^\"|\"$", "").trim();
+        String cleaned = reply.strip()
+                .replaceAll("^\"|\"$", "")
+                .replace("**", "")
+                .replaceAll("^(?i)answer\\s*:\\s*", "")
+                .trim();
         if (cleaned.isBlank() || "UNSURE".equalsIgnoreCase(cleaned)) {
             return Optional.empty();
         }
         if (questionText != null && (questionText.toLowerCase().contains("why ")
                 || questionText.toLowerCase().contains("describe ")
                 || questionText.toLowerCase().contains("cover letter")
+                || questionText.toLowerCase().contains("summary")
                 || questionText.toLowerCase().contains("about yourself"))) {
             return Optional.of(cleaned);
         }
         String firstLine = cleaned.split("\\R")[0].trim();
         return firstLine.isBlank() || "UNSURE".equalsIgnoreCase(firstLine) ? Optional.empty() : Optional.of(firstLine);
+    }
+
+    private static String firstNonBlank(String primary, String fallback) {
+        if (primary != null && !primary.isBlank()) {
+            return primary.trim();
+        }
+        return fallback != null ? fallback.trim() : "";
     }
 }

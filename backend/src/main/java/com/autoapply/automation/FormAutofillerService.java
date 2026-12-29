@@ -190,7 +190,10 @@ public class FormAutofillerService {
 
                         Optional<String> vaultAnswer = matchVault(label, profile);
                         if (vaultAnswer.isPresent()) {
-                            fillTextInputWithAutocomplete(field, page, vaultAnswer.get());
+                            String toFill = isNumericInputField(field, label)
+                                    ? toNumericString(vaultAnswer.get())
+                                    : vaultAnswer.get();
+                            fillTextInputWithAutocomplete(field, page, toFill);
                             botLogService.info("AUTOFILL", "Auto-filled '" + label + "' from QA Vault");
                             filledCount++;
                             continue;
@@ -198,8 +201,11 @@ public class FormAutofillerService {
 
                         Optional<String> aiAnswer = aiFormAnswerService.answerFormQuestion(label, jobTitle, company, pageContext);
                         if (aiAnswer.isPresent()) {
-                            fillTextInputWithAutocomplete(field, page, aiAnswer.get());
-                            botLogService.info("AUTOFILL", "AI-filled '" + label + "' -> '" + aiAnswer.get() + "'");
+                            String toFill = isNumericInputField(field, label)
+                                    ? toNumericString(aiAnswer.get())
+                                    : aiAnswer.get();
+                            fillTextInputWithAutocomplete(field, page, toFill);
+                            botLogService.info("AUTOFILL", "AI-filled '" + label + "' -> '" + toFill + "'");
                             filledCount++;
                             continue;
                         }
@@ -284,14 +290,13 @@ public class FormAutofillerService {
                         boolean matched = false;
                         Optional<String> vaultAnswer = matchVault(label, profile);
                         if (vaultAnswer.isPresent()) {
-                            for (String optText : optionTexts) {
-                                if (matchesOption(optText, vaultAnswer.get())) {
-                                    sel.selectOption(new SelectOption().setLabel(optText));
-                                    botLogService.info("AUTOFILL", "Auto-selected '" + optText + "' for '" + label + "'");
-                                    filledCount++;
-                                    matched = true;
-                                    break;
-                                }
+                            int idx = findBestOptionIndex(optionTexts, vaultAnswer.get());
+                            if (idx >= 0) {
+                                String optText = optionTexts.get(idx);
+                                sel.selectOption(new SelectOption().setLabel(optText));
+                                botLogService.info("AUTOFILL", "Auto-selected '" + optText + "' for '" + label + "'");
+                                filledCount++;
+                                matched = true;
                             }
                             if (matched) {
                                 continue;
@@ -303,14 +308,13 @@ public class FormAutofillerService {
                                 "For the dropdown question '" + label + "', which option should I select? Options: [" + optionsCsv + "]. Reply with ONLY the exact option text.",
                                 jobTitle, company, pageContext);
                         if (aiAnswer.isPresent()) {
-                            for (String optText : optionTexts) {
-                                if (matchesOption(optText, aiAnswer.get())) {
-                                    sel.selectOption(new SelectOption().setLabel(optText));
-                                    botLogService.info("AUTOFILL", "AI-selected '" + optText + "' for '" + label + "'");
-                                    filledCount++;
-                                    matched = true;
-                                    break;
-                                }
+                            int idx = findBestOptionIndex(optionTexts, aiAnswer.get());
+                            if (idx >= 0) {
+                                String optText = optionTexts.get(idx);
+                                sel.selectOption(new SelectOption().setLabel(optText));
+                                botLogService.info("AUTOFILL", "AI-selected '" + optText + "' for '" + label + "'");
+                                filledCount++;
+                                matched = true;
                             }
                         }
                         if (!matched && isRequiredField(sel, label)) {
@@ -429,6 +433,17 @@ public class FormAutofillerService {
                 int submitCount = submitBtn.count();
                 int nextCount = nextBtn.count();
 
+                if (submitCount == 0 && nextCount == 0 && scope != null) {
+                    Locator globalSubmit = page.locator(SUBMIT_BUTTON_SELECTOR);
+                    Locator globalNext = page.locator(NEXT_BUTTON_SELECTOR);
+                    if (globalSubmit.count() > 0 || globalNext.count() > 0) {
+                        submitBtn = globalSubmit;
+                        nextBtn = globalNext;
+                        submitCount = submitBtn.count();
+                        nextCount = nextBtn.count();
+                    }
+                }
+
                 if (submitCount == 0 && nextCount == 0 && step > 0 && !isApplicationConfirmed(page)) {
                     PlaywrightBrowserManager.sleepSeconds(2);
                     scope = resolveFormScope(page);
@@ -457,14 +472,18 @@ public class FormAutofillerService {
                     try {
                         nextBtn.first().scrollIntoViewIfNeeded();
                         nextBtn.first().click();
-                        PlaywrightBrowserManager.sleepSeconds(2);
+                        waitForStepTransition(page, beforeSig);
                         if (recoverInvalidNumericFields(page)) {
                             Locator retryNext = queryInScope(page, resolveFormScope(page), NEXT_BUTTON_SELECTOR);
                             if (retryNext.count() > 0) {
                                 retryNext.first().scrollIntoViewIfNeeded();
                                 retryNext.first().click();
-                                PlaywrightBrowserManager.sleepSeconds(2);
+                                waitForStepTransition(page, beforeSig);
                             }
+                        }
+                        if (isApplicationConfirmed(page)) {
+                            botLogService.info("AUTOFILL", "Application confirmation detected after Next (" + filledCount + " filled).");
+                            return new AutofillOutcome(true, false, filledCount, 0, "Submitted cleanly");
                         }
                         String afterSig = extractStepSignature(page, resolveFormScope(page));
                         if (!afterSig.isBlank() && afterSig.equals(beforeSig)) {
@@ -817,18 +836,51 @@ public class FormAutofillerService {
             return Optional.empty();
         }
         String lower = labelText.toLowerCase().trim();
+        vaultLoop:
         for (VaultRule rule : VAULT_RULES) {
             for (String pattern : rule.patterns()) {
                 if (lower.contains(pattern)) {
                     String val = profile != null ? rule.extractor().apply(profile) : null;
                     String resolved = (val != null && !val.isBlank()) ? val : rule.fallback();
                     if (resolved.isBlank()) {
-                        return Optional.empty();
+                        break vaultLoop;
                     }
                     if (pattern.contains("notice") && (lower.contains("remaining days") || lower.contains("in days"))) {
                         return Optional.of(toNumericString(resolved));
                     }
                     return Optional.of(resolved);
+                }
+            }
+        }
+        if (resumeParserService != null) {
+            if (lower.contains("linkedin") || lower.contains("linked in")) {
+                String resumeLinkedin = resumeParserService.extractLinkedinFromResume();
+                if (!resumeLinkedin.isBlank()) {
+                    return Optional.of(resumeLinkedin);
+                }
+            }
+            if (lower.contains("github")) {
+                String resumeGithub = resumeParserService.extractGithubFromResume();
+                if (!resumeGithub.isBlank()) {
+                    return Optional.of(resumeGithub);
+                }
+            }
+            if (lower.contains("portfolio") || lower.contains("website") || lower.contains("personal site")) {
+                String resumePortfolio = resumeParserService.extractPortfolioFromResume();
+                if (!resumePortfolio.isBlank()) {
+                    return Optional.of(resumePortfolio);
+                }
+            }
+            if (lower.contains("email") || lower.contains("e-mail") || lower.contains("mail address")) {
+                String resumeEmail = resumeParserService.extractEmailFromResume();
+                if (!resumeEmail.isBlank()) {
+                    return Optional.of(resumeEmail);
+                }
+            }
+            if (lower.contains("phone") || lower.contains("mobile") || lower.contains("contact number") || lower.contains("cell")) {
+                String resumePhone = resumeParserService.extractPhoneFromResume();
+                if (!resumePhone.isBlank()) {
+                    return Optional.of(resumePhone);
                 }
             }
         }
@@ -852,6 +904,47 @@ public class FormAutofillerService {
             }
         }
         return Optional.empty();
+    }
+
+    private void waitForStepTransition(Page page, String beforeSig) {
+        for (int i = 0; i < 6; i++) {
+            try {
+                Thread.sleep(650);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            if (page == null || page.isClosed() || isApplicationConfirmed(page)) {
+                return;
+            }
+            String currentSig = extractStepSignature(page, resolveFormScope(page));
+            if (i >= 2 && !currentSig.isBlank() && !currentSig.equals(beforeSig)) {
+                return;
+            }
+        }
+    }
+
+    private static boolean isNumericInputField(Locator field, String label) {
+        try {
+            String type = field.getAttribute("type");
+            if ("number".equalsIgnoreCase(type)) {
+                return true;
+            }
+        } catch (Exception ignored) {
+        }
+        if (label == null) {
+            return false;
+        }
+        String lower = label.toLowerCase();
+        return lower.contains("how many years")
+                || lower.contains("years of experience")
+                || lower.contains("total experience")
+                || lower.contains("notice period in days")
+                || lower.contains("remaining days")
+                || lower.contains("(in days)")
+                || lower.contains("(days)")
+                || lower.contains("whole number")
+                || lower.contains("numeric");
     }
 
     private static boolean isImmediateNotice(CandidateProfile p) {
@@ -991,27 +1084,39 @@ public class FormAutofillerService {
     }
 
     private boolean trySelectMatchingOption(List<Locator> options, List<String> optionLabels, String desired, String question) {
-        if (desired == null || desired.isBlank()) {
-            return false;
-        }
-        String dLower = desired.toLowerCase().trim();
-        // Pass 1: exact case-insensitive label match
-        for (int i = 0; i < optionLabels.size(); i++) {
-            if (optionLabels.get(i).equalsIgnoreCase(dLower)) {
-                selectRadioOrCheckbox(options.get(i));
-                botLogService.info("AUTOFILL", "Selected '" + optionLabels.get(i) + "' for '" + question + "'");
-                return true;
-            }
-        }
-        // Pass 2: smart option match
-        for (int i = 0; i < optionLabels.size(); i++) {
-            if (matchesOption(optionLabels.get(i), desired)) {
-                selectRadioOrCheckbox(options.get(i));
-                botLogService.info("AUTOFILL", "Selected '" + optionLabels.get(i) + "' for '" + question + "'");
-                return true;
-            }
+        int bestIdx = findBestOptionIndex(optionLabels, desired);
+        if (bestIdx >= 0) {
+            selectRadioOrCheckbox(options.get(bestIdx));
+            botLogService.info("AUTOFILL", "Selected '" + optionLabels.get(bestIdx) + "' for '" + question + "'");
+            return true;
         }
         return false;
+    }
+
+    static int findBestOptionIndex(List<String> optionLabels, String desired) {
+        if (optionLabels == null || optionLabels.isEmpty() || desired == null || desired.isBlank()) {
+            return -1;
+        }
+        String dLower = desired.toLowerCase().trim();
+        // Pass 1: exact case-insensitive match
+        for (int i = 0; i < optionLabels.size(); i++) {
+            if (optionLabels.get(i).trim().equalsIgnoreCase(dLower)) {
+                return i;
+            }
+        }
+        // Pass 2: direct substring / word match before approximate synonym fallback
+        for (int i = 0; i < optionLabels.size(); i++) {
+            if (matchesDirectOption(optionLabels.get(i), desired)) {
+                return i;
+            }
+        }
+        // Pass 3: semantic / numeric approximate fallback (e.g. "Immediate" -> "Less than 30 days")
+        for (int i = 0; i < optionLabels.size(); i++) {
+            if (matchesOption(optionLabels.get(i), desired)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private String extractStepSignature(Page page, Locator scope) {
@@ -1040,7 +1145,7 @@ public class FormAutofillerService {
                 || exp.toLowerCase().contains("fresher");
     }
 
-    static boolean matchesOption(String optionText, String desiredValue) {
+    private static boolean matchesDirectOption(String optionText, String desiredValue) {
         if (optionText == null || desiredValue == null) {
             return false;
         }
@@ -1052,6 +1157,30 @@ public class FormAutofillerService {
         if (opt.equals(desired)) {
             return true;
         }
+        if ("yes".equals(desired) || "no".equals(desired)) {
+            return opt.matches(".*\\b" + desired + "\\b.*");
+        }
+        if (desired.matches("\\d+")) {
+            return opt.matches(".*\\b" + java.util.regex.Pattern.quote(desired) + "\\b.*");
+        }
+        if ("immediate".equals(desired)) {
+            return opt.contains("immediate") || opt.matches(".*\\b0\\s*days?\\b.*");
+        }
+        return opt.contains(desired) || desired.contains(opt);
+    }
+
+    static boolean matchesOption(String optionText, String desiredValue) {
+        if (matchesDirectOption(optionText, desiredValue)) {
+            return true;
+        }
+        if (optionText == null || desiredValue == null) {
+            return false;
+        }
+        String opt = optionText.toLowerCase().trim();
+        String desired = desiredValue.toLowerCase().trim();
+        if (opt.isBlank() || desired.isBlank()) {
+            return false;
+        }
         if ("0".equals(desired)) {
             return opt.contains("fresher")
                     || opt.contains("entry")
@@ -1062,10 +1191,15 @@ public class FormAutofillerService {
                     || opt.matches(".*\\b0\\s*[-to]+\\s*1\\b.*")
                     || opt.matches(".*\\b0\\b.*");
         }
-        if (desired.matches("\\d+")) {
-            return opt.matches(".*\\b" + java.util.regex.Pattern.quote(desired) + "\\b.*");
+        if ("immediate".equals(desired)) {
+            return opt.contains("now")
+                    || opt.contains("less than 15")
+                    || opt.contains("within 15")
+                    || opt.contains("less than 30")
+                    || opt.contains("within 30")
+                    || opt.contains("0-15");
         }
-        return opt.contains(desired) || desired.contains(opt);
+        return false;
     }
 
     private String extractPageContext(Page page) {
@@ -1073,12 +1207,13 @@ public class FormAutofillerService {
             if (page == null || page.isClosed()) {
                 return "";
             }
-            String txt = page.innerText("body");
+            Locator jobDesc = page.locator(".jobs-description, [class*='description'], main:visible");
+            String txt = jobDesc.count() > 0 ? jobDesc.first().innerText() : page.innerText("body");
             if (txt == null || txt.isBlank()) {
                 return "";
             }
             String collapsed = txt.replaceAll("\\s+", " ").trim();
-            return collapsed.length() > 700 ? collapsed.substring(0, 700) : collapsed;
+            return collapsed.length() > 1800 ? collapsed.substring(0, 1800) : collapsed;
         } catch (Exception ignored) {
             return "";
         }

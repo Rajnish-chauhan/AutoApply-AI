@@ -20,6 +20,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -91,6 +93,82 @@ public class ResumeParserService {
         }
         int comma = loc.indexOf(',');
         return comma > 0 ? loc.substring(0, comma).trim() : loc.trim();
+    }
+
+    public String extractLinkedinFromResume() {
+        return extractLinkedinFromText(getResumeSummarySnippet(1800));
+    }
+
+    public String extractGithubFromResume() {
+        return extractGithubFromText(getResumeSummarySnippet(1800));
+    }
+
+    public String extractPortfolioFromResume() {
+        return extractPortfolioFromText(getResumeSummarySnippet(1800));
+    }
+
+    public String extractEmailFromResume() {
+        return extractEmailFromText(getResumeSummarySnippet(1800));
+    }
+
+    public String extractPhoneFromResume() {
+        return extractPhoneFromText(getResumeSummarySnippet(1800));
+    }
+
+    public static String extractLinkedinFromText(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        Matcher m = Pattern.compile("(?i)(?:https?://)?(?:www\\.)?(linkedin\\.com/in/[A-Za-z0-9_.-]+/?)").matcher(text);
+        return m.find() ? "https://www." + m.group(1) : "";
+    }
+
+    public static String extractGithubFromText(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        Matcher m = Pattern.compile("(?i)(?:https?://)?(?:www\\.)?(github\\.com/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)").matcher(text);
+        return m.find() ? "https://" + m.group(1) : "";
+    }
+
+    public static String extractPortfolioFromText(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        Matcher labeled = Pattern.compile("(?im)(?:portfolio|website|personal site|site)\\s*[:\\-]\\s*((?:https?://)?[A-Za-z0-9.-]+\\.[A-Za-z]{2,}(?:/\\S*)?)").matcher(text);
+        if (labeled.find()) {
+            String raw = labeled.group(1).replaceAll("[,;|)]+$", "").trim();
+            String lower = raw.toLowerCase();
+            if (!lower.contains("linkedin.com") && !lower.contains("github.com") && !lower.contains("@")) {
+                return raw.startsWith("http") ? raw : "https://" + raw;
+            }
+        }
+        Matcher urlM = Pattern.compile("(?i)(https?://[A-Za-z0-9.-]+\\.[A-Za-z]{2,}(?:/\\S*)?)").matcher(text);
+        while (urlM.find()) {
+            String url = urlM.group(1).replaceAll("[,;|)]+$", "");
+            String lower = url.toLowerCase();
+            if (!lower.contains("linkedin.com") && !lower.contains("github.com")
+                    && !lower.contains("mailto:") && !lower.contains("example.com")) {
+                return url;
+            }
+        }
+        return "";
+    }
+
+    public static String extractEmailFromText(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        Matcher m = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}").matcher(text);
+        return m.find() ? m.group().trim() : "";
+    }
+
+    public static String extractPhoneFromText(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        Matcher m = Pattern.compile("(?:\\+?91[-\\s]?)?([6-9]\\d{9})").matcher(text);
+        return m.find() ? m.group(1).trim() : "";
     }
 
     public static String extractLocationFromText(String text) {

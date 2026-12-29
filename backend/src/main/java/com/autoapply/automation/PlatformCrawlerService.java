@@ -155,16 +155,7 @@ public class PlatformCrawlerService {
         if (eval.isMatch()) {
             String screenshotPath = captureScreenshot(descPage, platform);
             String fallbackEmail = contacts.emails().isEmpty() ? "" : contacts.emails().getFirst();
-
-            if ("Indeed".equalsIgnoreCase(platform)) {
-                return handleIndeedApply(title, company, href, eval, descPage, context, screenshotPath, fallbackEmail);
-            } else if ("Naukri".equalsIgnoreCase(platform)) {
-                return handleNaukriApply(title, company, href, eval, descPage, context, screenshotPath, fallbackEmail);
-            } else if ("LinkedIn".equalsIgnoreCase(platform)) {
-                return handleLinkedInApply(title, company, href, eval, descPage, context, screenshotPath, fallbackEmail);
-            } else {
-                return handleWebSearchApply(title, company, href, eval, descPage, context, screenshotPath, fallbackEmail);
-            }
+            return applyOnLoadedJobPage(platform, title, company, href, eval, descPage, context, screenshotPath, fallbackEmail);
         } else {
             botLogService.info("EVAL", platform + " skipped (" + eval.score() + "%): " + eval.reason());
             jobApplicationService.saveOrUpdate(
@@ -173,6 +164,27 @@ public class PlatformCrawlerService {
                     eval.score(), eval.reason(), null, null
             );
             return false;
+        }
+    }
+
+    boolean applyOnLoadedJobPage(
+            String platform,
+            String title,
+            String company,
+            String href,
+            AiJobEvaluatorService.JobEvaluationResult eval,
+            Page descPage,
+            BrowserContext context,
+            String screenshotPath,
+            String fallbackEmail) {
+        if ("Indeed".equalsIgnoreCase(platform)) {
+            return handleIndeedApply(title, company, href, eval, descPage, context, screenshotPath, fallbackEmail);
+        } else if ("Naukri".equalsIgnoreCase(platform)) {
+            return handleNaukriApply(title, company, href, eval, descPage, context, screenshotPath, fallbackEmail);
+        } else if ("LinkedIn".equalsIgnoreCase(platform)) {
+            return handleLinkedInApply(title, company, href, eval, descPage, context, screenshotPath, fallbackEmail);
+        } else {
+            return handleWebSearchApply(title, company, href, eval, descPage, context, screenshotPath, fallbackEmail);
         }
     }
 

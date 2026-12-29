@@ -17,5 +17,10 @@ class ResumeParserServiceTest {
                 """;
 
         assertEquals("Noida, India", ResumeParserService.extractLocationFromText(resumeText));
+        assertEquals("https://www.linkedin.com/in/rajnishchauhandeveloper", ResumeParserService.extractLinkedinFromText(resumeText));
+        assertEquals("https://github.com/Rajnish-chauhan", ResumeParserService.extractGithubFromText(resumeText));
+        assertEquals("https://rajnishsystems.in", ResumeParserService.extractPortfolioFromText(resumeText));
+        assertEquals("contact@rajnishsystems.in", ResumeParserService.extractEmailFromText(resumeText));
+        assertEquals("8354003243", ResumeParserService.extractPhoneFromText(resumeText));
     }
 }

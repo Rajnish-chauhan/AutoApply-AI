@@ -1,18 +1,20 @@
 package com.autoapply.automation;
 
+import com.autoapply.ai.AiJobEvaluatorService;
 import com.autoapply.domain.postgres.entity.JobApplication;
 import com.autoapply.domain.postgres.entity.SearchSettings;
 import com.autoapply.service.BotLogService;
 import com.autoapply.service.ConfigurationService;
 import com.autoapply.service.JobApplicationService;
 import com.microsoft.playwright.BrowserContext;
-import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Orchestrates the autonomous multi-platform job search & auto-apply bot.
@@ -26,6 +28,8 @@ public class BotOrchestratorService {
     private static final int MAX_PLATFORM_PAGES = 25;
 
     private final ConcurrentLinkedQueue<JobApplication> approvedJobQueue = new ConcurrentLinkedQueue<>();
+    private final ExecutorService singleApplyExecutor = Executors.newSingleThreadExecutor(
+            Thread.ofVirtual().name("autoapply-single-apply-", 0).factory());
     private final BotStateHolder stateHolder;
     private final ConfigurationService configurationService;
     private final JobApplicationService jobApplicationService;
@@ -355,7 +359,7 @@ public class BotOrchestratorService {
             }
             Page page = context.newPage();
             try {
-                processSingleApply(page, queued);
+                processSingleApply(context, page, queued);
             } catch (Exception e) {
                 botLogService.warn("APPLY", "Queued approved job apply error: " + e.getMessage());
             } finally {
@@ -380,13 +384,18 @@ public class BotOrchestratorService {
             return;
         }
 
-        Thread.ofVirtual().name("autoapply-single-apply").start(() -> {
+        singleApplyExecutor.submit(() -> {
+            if (stateHolder.isBotRunning() && stateHolder.getActiveBrowserContext() != null) {
+                approvedJobQueue.offer(job);
+                botLogService.info("APPLY", "Queued approved job '" + job.getTitle() + "' for active Playwright session.");
+                return;
+            }
             try (Playwright playwright = Playwright.create();
-                 BrowserContext standalone = browserManager.launchPersistentContext(playwright, false)) {
+                 BrowserContext standalone = launchBrowserWithRetry(playwright)) {
                 Page page = standalone.pages().isEmpty() ? standalone.newPage() : standalone.pages().getFirst();
                 browserManager.enforceMaxTabs(standalone, 1, page);
                 try {
-                    processSingleApply(page, job);
+                    processSingleApply(standalone, page, job);
                 } finally {
                     browserManager.closeAllTabsCleanly(standalone);
                 }
@@ -396,7 +405,7 @@ public class BotOrchestratorService {
         });
     }
 
-    private void processSingleApply(Page page, JobApplication job) {
+    private void processSingleApply(BrowserContext context, Page page, JobApplication job) {
         botLogService.info("APPLY", "APPLYING APPROVED JOB: " + job.getTitle() + " at " + job.getCompany());
         String targetUrl = JobApplicationService.canonicalizeUrl(job.getUrl());
         if (targetUrl.isBlank()) {
@@ -423,31 +432,24 @@ public class BotOrchestratorService {
             return;
         }
 
-        Locator applyBtn = page.locator(
-                "button#indeedApplyButton:visible, #indeedApplyButton:visible, [data-testid='indeedApplyButton']:visible, " +
-                        "button:visible:has-text('Apply now'), button:visible:has-text('Apply with Indeed'), a:visible:has-text('Apply now'), " +
-                        "a[href*='applystart']:visible, button.jobs-apply-button:visible:has-text('Easy Apply'), " +
-                        "button[aria-label*='Easy Apply']:visible, button:visible:has-text('Easy Apply'), " +
-                        "button:visible:has-text('Apply'), button#apply-button:visible");
-        if (applyBtn.count() > 0) {
-            applyBtn.first().scrollIntoViewIfNeeded();
-            applyBtn.first().click();
-            PlaywrightBrowserManager.sleepSeconds(3);
-            FormAutofillerService.AutofillOutcome outcome = autofillerService.autoFillFormWithOutcome(
-                    page, job.getTitle(), job.getCompany(), job.getUrl(), platform);
-            if (outcome.submitted()) {
-                jobApplicationService.updateStatus(job.getId(), "Applied", "Submitted cleanly from Approval Queue");
-                botLogService.broadcastApplicationEvent("APPLIED", platform, job.getTitle(), job.getCompany(), job.getMatchScore(), outcome.summary(), job.getUrl());
-            } else {
-                String msg = "Skipped automatic wait: " + outcome.summary();
-                jobApplicationService.updateStatus(job.getId(), "Approval Needed", msg);
-                botLogService.broadcastApplicationEvent("MANUAL_REQUIRED", platform, job.getTitle(), job.getCompany(), job.getMatchScore(), outcome.summary(), job.getUrl());
-            }
-        } else {
-            String msg = "Apply button not found automatically — open Career Link manually";
-            botLogService.warn("APPLY", "Apply button not found on page for '" + job.getTitle() + "' — skipped automatic wait.");
-            jobApplicationService.updateStatus(job.getId(), "Suggested", msg);
-            botLogService.broadcastApplicationEvent("SUGGESTED", platform, job.getTitle(), job.getCompany(), job.getMatchScore(), msg, job.getUrl());
+        AiJobEvaluatorService.JobEvaluationResult eval = new AiJobEvaluatorService.JobEvaluationResult(
+                job.getMatchScore() != null ? job.getMatchScore() : 75,
+                true,
+                job.getAiReason() != null && !job.getAiReason().isBlank() ? job.getAiReason() : "Approved from queue",
+                true,
+                "{}");
+        boolean applied = crawlerService.applyOnLoadedJobPage(
+                platform,
+                job.getTitle(),
+                job.getCompany(),
+                targetUrl,
+                eval,
+                page,
+                context,
+                job.getScreenshotPath(),
+                "");
+        if (applied) {
+            jobApplicationService.updateStatus(job.getId(), "Applied", "Submitted cleanly from Approval Queue");
         }
     }
 }
