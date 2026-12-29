@@ -117,6 +117,28 @@ class PlaywrightBrowserManagerTest {
         verify(tab2, never()).close();
     }
 
+    @Test
+    void profileLockPreventsConcurrentEdgeProfileCollisionsAcrossThreads() throws Exception {
+        assertTrue(browserManager.tryAcquireProfileLock());
+        java.util.concurrent.atomic.AtomicBoolean secondThreadAcquired = new java.util.concurrent.atomic.AtomicBoolean(true);
+        Thread t = new Thread(() -> secondThreadAcquired.set(browserManager.tryAcquireProfileLock()));
+        t.start();
+        t.join();
+        assertFalse(secondThreadAcquired.get(), "Second thread must not acquire Edge profile lock while held");
+
+        browserManager.releaseProfileLock();
+        java.util.concurrent.atomic.AtomicBoolean reacquired = new java.util.concurrent.atomic.AtomicBoolean(false);
+        Thread t2 = new Thread(() -> {
+            if (browserManager.tryAcquireProfileLock()) {
+                reacquired.set(true);
+                browserManager.releaseProfileLock();
+            }
+        });
+        t2.start();
+        t2.join();
+        assertTrue(reacquired.get(), "Released Edge profile lock should be cleanly acquirable");
+    }
+
     private Page mockPage(String url, String bodyText, int locatorCount) {
         Page page = mock(Page.class);
         Locator emptyOrPopulated = mock(Locator.class);

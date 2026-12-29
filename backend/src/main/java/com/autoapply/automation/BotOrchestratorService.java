@@ -154,8 +154,10 @@ public class BotOrchestratorService {
         boolean stoppedByUser = false;
         long appliedBefore = jobApplicationService.getAppliedTodayCount();
         RunSummary summary = null;
-        try (Playwright playwright = Playwright.create();
-             BrowserContext context = launchBrowserWithRetry(playwright)) {
+        try {
+            browserManager.acquireProfileLockInterruptibly();
+            try (Playwright playwright = Playwright.create();
+                 BrowserContext context = launchBrowserWithRetry(playwright)) {
 
             stateHolder.setActiveBrowserContext(context);
             SearchSettings settings = configurationService.getOrCreateSettings();
@@ -190,6 +192,7 @@ public class BotOrchestratorService {
                 stoppedByUser = true;
                 browserManager.closeAllTabsCleanly(context);
             }
+            }
         } catch (Exception e) {
             if (stateHolder.isBotRunning() && !stateHolder.isBotStopping()) {
                 String msg = e.getMessage() != null ? e.getMessage() : "Browser launch failed";
@@ -204,6 +207,7 @@ public class BotOrchestratorService {
                 botLogService.info("BOT", "Browser session closed cleanly.");
             }
         } finally {
+            browserManager.releaseProfileLock();
             Thread.interrupted();
             stateHolder.setBotThread(null);
             stateHolder.setActiveBrowserContext(null);
@@ -529,6 +533,15 @@ public class BotOrchestratorService {
                 if (stateHolder.isBotRunning() && stateHolder.getActiveBrowserContext() != null) {
                     return;
                 }
+                try {
+                    browserManager.acquireProfileLockInterruptibly();
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                if (approvedJobQueue.isEmpty() || (stateHolder.isBotRunning() && stateHolder.getActiveBrowserContext() != null)) {
+                    return;
+                }
                 try (Playwright playwright = Playwright.create();
                      BrowserContext standalone = launchBrowserWithRetry(playwright)) {
                     Page page = standalone.pages().isEmpty() ? standalone.newPage() : standalone.pages().getFirst();
@@ -565,6 +578,7 @@ public class BotOrchestratorService {
                     }
                 }
             } finally {
+                browserManager.releaseProfileLock();
                 standaloneDrainScheduled.set(false);
                 if (!approvedJobQueue.isEmpty() && !stateHolder.isBotRunning()) {
                     JobApplication retryPeek = approvedJobQueue.poll();

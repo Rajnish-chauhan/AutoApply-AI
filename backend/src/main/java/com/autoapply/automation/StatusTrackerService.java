@@ -45,6 +45,10 @@ public class StatusTrackerService {
                     return;
                 }
 
+                if (!browserManager.tryAcquireProfileLock()) {
+                    botLogService.info("TRACKER", "TRACKER: Skipped scan while active Edge search/apply session holds the browser profile.");
+                    return;
+                }
                 try (Playwright playwright = Playwright.create();
                      BrowserContext context = browserManager.launchPersistentContext(playwright, false)) {
 
@@ -90,6 +94,7 @@ public class StatusTrackerService {
             } catch (Exception e) {
                 botLogService.error("TRACKER", "Status tracker failed: " + e.getMessage());
             } finally {
+                browserManager.releaseProfileLock();
                 stateHolder.finishTracker();
             }
         });

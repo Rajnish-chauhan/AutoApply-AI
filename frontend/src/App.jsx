@@ -82,9 +82,9 @@ function BotWorkspaceShell() {
                   />
                 }
               />
-              <Route path="/history" element={<HistoryPage />} />
+              <Route path="/history" element={<HistoryPage metrics={metrics} />} />
               <Route path="/suggestions" element={<SuggestionsPage refreshAll={refreshAll} />} />
-              <Route path="/approvals" element={<ApprovalsPage refreshAll={refreshAll} />} />
+              <Route path="/approvals" element={<ApprovalsPage metrics={metrics} refreshAll={refreshAll} />} />
               <Route path="/contacts" element={<ContactsPage />} />
               <Route path="/settings" element={<SettingsPage refreshAll={refreshAll} />} />
               <Route path="/profile" element={<ProfilePage />} />

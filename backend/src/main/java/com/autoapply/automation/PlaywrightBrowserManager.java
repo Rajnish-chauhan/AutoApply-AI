@@ -13,6 +13,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Manages persistent Microsoft Edge / Chromium Playwright contexts,
@@ -25,6 +26,7 @@ public class PlaywrightBrowserManager {
     private final BotLogService botLogService;
     private final BotStateHolder stateHolder;
     private final Path browserProfileDir;
+    private final ReentrantLock profileLock = new ReentrantLock(true);
 
     public PlaywrightBrowserManager(
             ConfigurationService configurationService,
@@ -71,6 +73,20 @@ public class PlaywrightBrowserManager {
         } catch (Exception ignored) {
         }
         return ctx;
+    }
+
+    public boolean tryAcquireProfileLock() {
+        return profileLock.tryLock();
+    }
+
+    public void acquireProfileLockInterruptibly() throws InterruptedException {
+        profileLock.lockInterruptibly();
+    }
+
+    public void releaseProfileLock() {
+        if (profileLock.isHeldByCurrentThread()) {
+            profileLock.unlock();
+        }
     }
 
     public boolean isRealBrowserPage(Page page) {

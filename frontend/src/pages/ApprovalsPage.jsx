@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card'
 import { Badge } from '../components/ui/Badge';
 import { useToast } from '../components/ui/toastContext';
 
-export function ApprovalsPage({ refreshAll }) {
+export function ApprovalsPage({ metrics, refreshAll }) {
   const toast = useToast();
   const [queue, setQueue] = useState([]);
   const [selected, setSelected] = useState(null);
@@ -14,6 +14,8 @@ export function ApprovalsPage({ refreshAll }) {
   const [approving, setApproving] = useState(false);
   const [batchApplying, setBatchApplying] = useState(false);
   const [rejecting, setRejecting] = useState(false);
+
+  const metricsSyncKey = `${metrics?.approvalNeeded ?? 0}:${metrics?.applied ?? 0}:${metrics?.skipped ?? 0}`;
 
   const reloadQueue = async () => {
     const data = await jobsApi.getApprovals();
@@ -26,13 +28,15 @@ export function ApprovalsPage({ refreshAll }) {
     jobsApi
       .getApprovals()
       .then((data) => {
-        if (active) setQueue(data);
+        if (!active) return;
+        setQueue(data);
+        setCheckedIds((prev) => prev.filter((id) => data.some((j) => j.id === id)));
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, []);
+  }, [metricsSyncKey]);
 
   const toggleChecked = (id, e) => {
     e?.stopPropagation();

@@ -9,7 +9,7 @@ import { useToast } from '../components/ui/toastContext';
 
 const STATUS_FILTERS = ['All', 'Applied', 'Applying', 'Interviewing', 'Suggested', 'Approval Needed', 'Skipped', 'Rejected'];
 
-export function HistoryPage() {
+export function HistoryPage({ metrics }) {
   const toast = useToast();
   const [rows, setRows] = useState([]);
   const [search, setSearch] = useState('');
@@ -18,6 +18,8 @@ export function HistoryPage() {
   const [loading, setLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [applyingSelected, setApplyingSelected] = useState(false);
+
+  const metricsSyncKey = `${metrics?.applied ?? 0}:${metrics?.skipped ?? 0}:${metrics?.approvalNeeded ?? 0}:${metrics?.suggested ?? 0}:${metrics?.evaluatedToday ?? 0}`;
 
   const loadHistory = async () => {
     setLoading(true);
@@ -37,13 +39,15 @@ export function HistoryPage() {
     jobsApi
       .getHistory()
       .then((data) => {
-        if (active) setRows(data);
+        if (!active) return;
+        setRows(data);
+        setSelectedIds((prev) => prev.filter((id) => data.some((r) => r.id === id && r.status !== 'Applied')));
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, []);
+  }, [metricsSyncKey]);
 
   const handleScanStatuses = async () => {
     setScanning(true);
