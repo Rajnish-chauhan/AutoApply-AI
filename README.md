@@ -122,7 +122,6 @@ flowchart LR
 ```text
 AutoApply-AI/
 ├── backend/
-│   ├── .env.example                         # Backend environment variables template
 │   ├── pom.xml                              # Spring Boot 4.2.1, Spring AI 2.1.1, Java 25 dependencies
 │   ├── mvnw / mvnw.cmd                      # Bundled Maven Wrapper
 │   └── src/
@@ -202,12 +201,13 @@ Open **`http://localhost:5173`**. Configure **Local Ollama** (e.g., `ollama pull
 
 ### Full Multi-Database Mode
 
-When running dedicated **PostgreSQL**, **MySQL**, **MongoDB**, and **Redis** instances locally or remotely:
+When running dedicated **PostgreSQL**, **MySQL**, **MongoDB**, and **Redis** instances locally or remotely, export your database credentials and crypto key in your shell before starting:
 
 ```bash
 cd backend
-cp .env.example .env
-# Edit .env with your database credentials and crypto key
+export POSTGRES_HOST=localhost POSTGRES_DB=autoapply_core POSTGRES_USER=autoapply POSTGRES_PASSWORD='<your-db-password>'
+export MYSQL_HOST=localhost MYSQL_DB=autoapply_outreach MYSQL_USER=autoapply MYSQL_PASSWORD='<your-db-password>'
+export AUTOAPPLY_CRYPTO_SECRET='<32-byte-encryption-secret>'
 ./mvnw spring-boot:run
 ```
 
@@ -237,15 +237,15 @@ cd backend
 
 ## Environment Configuration
 
-All settings in `backend/.env.example` have safe development defaults and can also be updated dynamically from the UI:
+All settings use standard Spring Boot environment variables (with local defaults in `application.yml`) and AI/SMTP/portal credentials can be managed encrypted from the UI:
 
-| Variable | Default | Purpose |
+| Variable | Default / Source | Purpose |
 |---|---|---|
-| `POSTGRES_HOST` / `PORT` / `DB` / `USER` / `PASSWORD` | `localhost:5432/autoapply_core` | Primary PostgreSQL OLTP datasource |
-| `MYSQL_HOST` / `PORT` / `DB` / `USER` / `PASSWORD` | `localhost:3306/autoapply_outreach` | Secondary MySQL outreach CRM & analytics datasource |
+| `POSTGRES_HOST` / `PORT` / `DB` / `USER` / `PASSWORD` | `localhost:5432/autoapply_core` (env var) | Primary PostgreSQL OLTP datasource |
+| `MYSQL_HOST` / `PORT` / `DB` / `USER` / `PASSWORD` | `localhost:3306/autoapply_outreach` (env var) | Secondary MySQL outreach CRM & analytics datasource |
 | `MONGO_URI` | `mongodb://localhost:27017/autoapply_docs` | MongoDB document store (resumes, scraped jobs, chat, logs) |
 | `REDIS_HOST` / `PORT` / `PASSWORD` | `localhost:6379` | Redis cache, rate-limiter, URL dedup set |
-| `AUTOAPPLY_CRYPTO_SECRET` | `autoapply-default-dev-32byte-key!!` | Master secret for AES-256-GCM credential encryption |
+| `AUTOAPPLY_CRYPTO_SECRET` | Set via environment variable | Master secret for AES-256-GCM credential encryption |
 | `OLLAMA_BASE_URL` / `OLLAMA_MODEL` | `http://127.0.0.1:11434` / `qwen2.5:7b` | Default local Ollama endpoint & model (`qwen2.5-coder:7b` in `local` profile) |
 | `OPENAI_API_KEY`, `GOOGLE_GENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY` | *(empty)* | Optional fallback keys (can be managed encrypted via **AI & Preferences**) |
 
