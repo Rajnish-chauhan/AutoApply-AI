@@ -17,6 +17,8 @@ const DEFAULT_METRICS = {
   botPaused: false,
   botStopping: false,
   currentStatus: 'Idle',
+  lastStopReason: '',
+  lastStopCategory: '',
   platforms: { Indeed: 0, Naukri: 0, LinkedIn: 0, 'Web Search': 0 },
 };
 
@@ -96,6 +98,8 @@ export function useBotStream(onApplicationEvent) {
           botPaused: parsed.paused ?? prev.botPaused,
           botStopping: parsed.stopping ?? false,
           currentStatus: parsed.status ?? prev.currentStatus,
+          lastStopReason: parsed.lastStopReason !== undefined ? parsed.lastStopReason : prev.lastStopReason,
+          lastStopCategory: parsed.lastStopCategory !== undefined ? parsed.lastStopCategory : prev.lastStopCategory,
         }));
       } catch {
         // Ignore malformed SSE status frame

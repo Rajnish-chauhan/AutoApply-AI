@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Play,
   Square,
@@ -15,6 +16,9 @@ import {
   Terminal,
   BarChart3,
   Sparkles,
+  Info,
+  AlertCircle,
+  X,
 } from 'lucide-react';
 import {
   PieChart,
@@ -40,8 +44,10 @@ const STARTER_PROMPTS = [
 ];
 
 export function DashboardPage({ metrics, logs, refreshAll, refreshRuntime, patchMetrics }) {
+  const navigate = useNavigate();
   const toast = useToast();
   const { resolvedTheme } = useTheme();
+  const [dismissedStopReason, setDismissedStopReason] = useState('');
   const isDark = resolvedTheme === 'dark';
   const [logSearch, setLogSearch] = useState('');
   const [autoScrollLogs, setAutoScrollLogs] = useState(true);
@@ -97,7 +103,10 @@ export function DashboardPage({ metrics, logs, refreshAll, refreshRuntime, patch
           botPaused: false,
           botStopping: false,
           currentStatus: res?.status || 'Searching Jobs...',
+          lastStopReason: '',
+          lastStopCategory: '',
         });
+        setDismissedStopReason('');
         toast.success('Job search started');
       }
       await syncRuntime();
@@ -343,6 +352,53 @@ export function DashboardPage({ metrics, logs, refreshAll, refreshRuntime, patch
           )}
         </div>
       </div>
+
+      {!metrics.botRunning &&
+        !metrics.botStopping &&
+        metrics.lastStopReason &&
+        metrics.lastStopReason !== dismissedStopReason && (
+          <div
+            role="status"
+            className={`flex items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-xs ${
+              metrics.lastStopCategory === 'error'
+                ? 'border-rose-200 bg-rose-50/70 text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200'
+                : metrics.lastStopCategory === 'auth_required' || metrics.lastStopCategory === 'daily_cap'
+                  ? 'border-sky-200 bg-sky-50/70 text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/30 dark:text-sky-200'
+                  : 'border-zinc-200 bg-zinc-50 text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-200'
+            }`}
+          >
+            <div className="flex items-start gap-2.5 min-w-0">
+              {metrics.lastStopCategory === 'error' ? (
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+              ) : (
+                <Info className="w-4 h-4 shrink-0 mt-0.5 text-sky-600 dark:text-sky-400" />
+              )}
+              <div className="min-w-0 space-y-0.5">
+                <p className="font-medium leading-relaxed">{metrics.lastStopReason}</p>
+                {(metrics.lastStopCategory === 'no_jobs' ||
+                  metrics.lastStopCategory === 'no_queries' ||
+                  metrics.lastStopCategory === 'daily_cap' ||
+                  metrics.lastStopCategory === 'auth_required') && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/settings')}
+                    className="text-[11px] font-medium underline underline-offset-2 opacity-85 hover:opacity-100 cursor-pointer"
+                  >
+                    Open AI &amp; Preferences
+                  </button>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="Dismiss stop notice"
+              onClick={() => setDismissedStopReason(metrics.lastStopReason)}
+              className="p-0.5 rounded hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         <MetricCard

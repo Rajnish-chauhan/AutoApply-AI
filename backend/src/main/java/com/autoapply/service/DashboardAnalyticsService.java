@@ -35,10 +35,24 @@ public class DashboardAnalyticsService {
     }
 
     public DashboardMetrics getMetrics(boolean botRunning, boolean botPaused, String currentStatus) {
-        return getMetrics(botRunning, botPaused, false, currentStatus);
+        return getMetrics(botRunning, botPaused, false, currentStatus, "", "");
     }
 
-    public DashboardMetrics getMetrics(boolean botRunning, boolean botPaused, boolean botStopping, String currentStatus) {
+    public DashboardMetrics getMetrics(
+            boolean botRunning,
+            boolean botPaused,
+            boolean botStopping,
+            String currentStatus) {
+        return getMetrics(botRunning, botPaused, botStopping, currentStatus, "", "");
+    }
+
+    public DashboardMetrics getMetrics(
+            boolean botRunning,
+            boolean botPaused,
+            boolean botStopping,
+            String currentStatus,
+            String lastStopReason,
+            String lastStopCategory) {
         long applied = jobApplicationRepository.countByStatusIn(List.of("Applied", "Manual Approval Apply"));
         long skipped = jobApplicationRepository.countByStatusIn(List.of("Skipped", "Rejected", "Manual User Disapproval"));
         long suggested = jobApplicationRepository.countByStatus("Suggested");
@@ -85,6 +99,8 @@ public class DashboardAnalyticsService {
                 botPaused,
                 botStopping,
                 currentStatus,
+                lastStopReason != null ? lastStopReason : "",
+                lastStopCategory != null ? lastStopCategory : "",
                 platforms
         );
     }
@@ -136,6 +152,8 @@ public class DashboardAnalyticsService {
             boolean botPaused,
             boolean botStopping,
             String currentStatus,
+            String lastStopReason,
+            String lastStopCategory,
             Map<String, Long> platforms) {
     }
 }

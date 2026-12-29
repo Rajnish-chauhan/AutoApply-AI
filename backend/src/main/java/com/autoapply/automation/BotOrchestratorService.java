@@ -64,13 +64,16 @@ public class BotOrchestratorService {
         }
         stateHolder.setBotPaused(false);
         stateHolder.setBotStopping(false);
+        stateHolder.clearLastStop();
         stateHolder.setPausedFromStatus("Connecting Portals...");
         stateHolder.setCurrentStatus("Searching Jobs...");
         botLogService.broadcastStatus(Map.of(
                 "running", true,
                 "paused", false,
                 "stopping", false,
-                "status", "Searching Jobs..."));
+                "status", "Searching Jobs...",
+                "lastStopReason", "",
+                "lastStopCategory", ""));
 
         Thread.ofVirtual().name("autoapply-bot-main").start(this::runBotLoop);
         return true;
@@ -128,6 +131,8 @@ public class BotOrchestratorService {
         jobApplicationService.warmUrlCache();
 
         boolean stoppedByUser = false;
+        long appliedBefore = jobApplicationService.getAppliedTodayCount();
+        RunSummary summary = null;
         try (Playwright playwright = Playwright.create();
              BrowserContext context = launchBrowserWithRetry(playwright)) {
 
@@ -146,26 +151,33 @@ public class BotOrchestratorService {
 
             if (stateHolder.isBotRunning()) {
                 try {
-                    runRoundRobinCrawl(context, settings, platformPages);
+                    summary = runRoundRobinCrawlWithSummary(context, settings, platformPages);
                     drainApprovedJobsOnOwnerThread(context);
                 } finally {
                     browserManager.closeAllTabsCleanly(context);
                 }
-                if (stateHolder.isBotRunning() && !stateHolder.isBotStopping()) {
+                if (stateHolder.isBotRunning() && !stateHolder.isBotStopping() && summary != null) {
+                    long appliedDelta = Math.max(0L, jobApplicationService.getAppliedTodayCount() - appliedBefore);
+                    StopOutcome outcome = resolveStopOutcome(settings, platformPages, summary, appliedDelta);
+                    stateHolder.setLastStop(outcome.category(), outcome.reason());
+                    botLogService.info("BOT", outcome.reason());
                     botLogService.broadcastApplicationEvent(
-                            "COMPLETED", "AutoApply AI", "Automation cycle completed",
-                            "", 0, "Finished scanning configured queries across enabled platforms.", "");
+                            "COMPLETED", "AutoApply AI", "Job search finished",
+                            "", 0, outcome.reason(), "");
                 }
             } else {
+                stoppedByUser = true;
                 browserManager.closeAllTabsCleanly(context);
             }
         } catch (Exception e) {
             if (stateHolder.isBotRunning() && !stateHolder.isBotStopping()) {
                 String msg = e.getMessage() != null ? e.getMessage() : "Browser launch failed";
+                String simplified = simplifyBrowserError(msg);
+                stateHolder.setLastStop("error", simplified);
                 botLogService.error("BOT", "Automation stopped due to browser error: " + msg);
                 botLogService.broadcastApplicationEvent(
                         "BOT_ERROR", "Browser", "Automation stopped", "",
-                        0, simplifyBrowserError(msg), "");
+                        0, simplified, "");
             } else {
                 stoppedByUser = true;
                 botLogService.info("BOT", "Browser session closed cleanly.");
@@ -178,10 +190,19 @@ public class BotOrchestratorService {
             stateHolder.setBotPaused(false);
             stateHolder.setBotStopping(false);
             stateHolder.setCurrentStatus("Idle");
+            if (stoppedByUser && stateHolder.getLastStopReason().isBlank()) {
+                stateHolder.setLastStop("user_stopped", "Search stopped by you.");
+            }
             if (!stoppedByUser) {
                 botLogService.info("BOT", "Job Bot Stopped.");
             }
-            botLogService.broadcastStatus(Map.of("running", false, "paused", false, "stopping", false, "status", "Idle"));
+            botLogService.broadcastStatus(Map.of(
+                    "running", false,
+                    "paused", false,
+                    "stopping", false,
+                    "status", "Idle",
+                    "lastStopReason", stateHolder.getLastStopReason(),
+                    "lastStopCategory", stateHolder.getLastStopCategory()));
         }
     }
 
@@ -249,11 +270,27 @@ public class BotOrchestratorService {
         return readyPages;
     }
 
+    record RunSummary(
+            boolean noQueries,
+            boolean safetyCapReached,
+            boolean maxPerQueryReached,
+            int totalListingsSeen,
+            int totalUnseenProcessed,
+            Set<String> blockedPlatforms) {
+    }
+
+    record StopOutcome(String category, String reason) {
+    }
+
     void runRoundRobinCrawl(BrowserContext context, SearchSettings settings, Map<String, Page> platformPages) {
+        runRoundRobinCrawlWithSummary(context, settings, platformPages);
+    }
+
+    RunSummary runRoundRobinCrawlWithSummary(BrowserContext context, SearchSettings settings, Map<String, Page> platformPages) {
         List<String> queries = settings.getQueries();
         if (queries == null || queries.isEmpty()) {
             botLogService.warn("BOT", "No search queries configured — nothing to crawl.");
-            return;
+            return new RunSummary(true, false, false, 0, 0, Set.of());
         }
 
         List<String> rotationPlatforms = new ArrayList<>(platformPages.keySet());
@@ -269,10 +306,14 @@ public class BotOrchestratorService {
                 ? Integer.MAX_VALUE
                 : settings.getMaxJobsPerQuery();
 
-        Set<String> blockedPlatforms = new HashSet<>();
+        Set<String> blockedPlatforms = new LinkedHashSet<>();
         Set<String> exhaustedKeys = new HashSet<>();
         Map<String, Integer> processedCounts = new HashMap<>();
         Map<String, Integer> pageIndices = new HashMap<>();
+        int totalListingsSeen = 0;
+        int totalUnseenProcessed = 0;
+        boolean safetyCapReached = false;
+        boolean maxPerQueryReached = false;
 
         for (int pass = 0; pass < MAX_PLATFORM_PAGES && stateHolder.isBotRunning(); pass++) {
             boolean anyProgress = false;
@@ -280,7 +321,8 @@ public class BotOrchestratorService {
             for (String query : queries) {
                 for (String platform : rotationPlatforms) {
                     if (!stateHolder.isBotRunning()) {
-                        return;
+                        return new RunSummary(false, safetyCapReached, maxPerQueryReached,
+                                totalListingsSeen, totalUnseenProcessed, blockedPlatforms);
                     }
                     if (blockedPlatforms.contains(platform)) {
                         continue;
@@ -299,6 +341,7 @@ public class BotOrchestratorService {
                             ? SLICE_BATCH_SIZE
                             : Math.min(SLICE_BATCH_SIZE, maxJobs - alreadyDone);
                     if (sliceCap <= 0) {
+                        maxPerQueryReached = true;
                         exhaustedKeys.add(key);
                         continue;
                     }
@@ -317,8 +360,13 @@ public class BotOrchestratorService {
                     PlatformCrawlerService.CrawlSliceResult result = crawlerService.crawlPlatformQuerySlice(
                             platform, platformPages.get(platform), context, query, activePageNum, sliceCap);
 
+                    totalListingsSeen += result.listingsFound();
+                    totalUnseenProcessed += result.unseenProcessed();
+
                     if (result.safetyLimitReached()) {
-                        return;
+                        safetyCapReached = true;
+                        return new RunSummary(false, true, maxPerQueryReached,
+                                totalListingsSeen, totalUnseenProcessed, blockedPlatforms);
                     }
                     if (result.blockedByHumanGate()) {
                         blockedPlatforms.add(platform);
@@ -334,6 +382,9 @@ public class BotOrchestratorService {
                     }
 
                     if (result.listingsFound() == 0 || updatedTotal >= maxJobs) {
+                        if (updatedTotal >= maxJobs && maxJobs != Integer.MAX_VALUE) {
+                            maxPerQueryReached = true;
+                        }
                         exhaustedKeys.add(key);
                     }
                     if (result.listingsFound() > 0 || result.unseenProcessed() > 0) {
@@ -346,6 +397,57 @@ public class BotOrchestratorService {
                 break;
             }
         }
+        return new RunSummary(false, safetyCapReached, maxPerQueryReached,
+                totalListingsSeen, totalUnseenProcessed, blockedPlatforms);
+    }
+
+    static StopOutcome resolveStopOutcome(
+            SearchSettings settings,
+            Map<String, Page> platformPages,
+            RunSummary summary,
+            long appliedDelta) {
+        if (summary.noQueries()) {
+            return new StopOutcome("no_queries",
+                    "Stopped: no search queries are configured. Add target job titles in AI & Preferences.");
+        }
+        if (summary.safetyCapReached()) {
+            return new StopOutcome("daily_cap",
+                    "Paused automatically: daily application cap (" + settings.getDailyApplyCap()
+                            + ") reached. Raise the cap or turn off Account Safety Mode in AI & Preferences.");
+        }
+        List<String> requestedPortals = settings.getTargetPlatforms() != null ? settings.getTargetPlatforms() : List.of();
+        List<String> skippedAuthPortals = new ArrayList<>();
+        for (String portal : requestedPortals) {
+            if (!platformPages.containsKey(portal) || summary.blockedPlatforms().contains(portal)) {
+                skippedAuthPortals.add(portal);
+            }
+        }
+        String authNote = skippedAuthPortals.isEmpty()
+                ? ""
+                : " Sign-in/verification needed on: " + String.join(", ", skippedAuthPortals) + ".";
+
+        if (summary.totalUnseenProcessed() == 0) {
+            if (summary.totalListingsSeen() == 0) {
+                if (!requestedPortals.isEmpty() && skippedAuthPortals.size() >= requestedPortals.size()) {
+                    return new StopOutcome("auth_required",
+                            "Stopped: all selected portals (" + String.join(", ", skippedAuthPortals)
+                                    + ") require sign-in or human verification in Edge, and Web Search returned no new listings.");
+                }
+                return new StopOutcome("no_jobs",
+                        "Stopped: no matching job listings were found across the active search queries." + authNote);
+            }
+            return new StopOutcome("no_jobs",
+                    "Stopped: checked " + summary.totalListingsSeen()
+                            + " listings, all were already seen or processed earlier." + authNote);
+        }
+
+        String limitNote = summary.maxPerQueryReached()
+                ? " Reached Max Jobs / Query (" + settings.getMaxJobsPerQuery() + ") limit."
+                : "";
+        return new StopOutcome("completed",
+                "Search finished: evaluated " + summary.totalUnseenProcessed()
+                        + " new job(s) across " + summary.totalListingsSeen() + " scanned listings ("
+                        + appliedDelta + " applied)." + limitNote + authNote);
     }
 
     private void drainApprovedJobsOnOwnerThread(BrowserContext context) {

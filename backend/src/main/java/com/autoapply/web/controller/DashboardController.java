@@ -41,7 +41,9 @@ public class DashboardController {
                 stateHolder.isBotRunning(),
                 stateHolder.isBotPaused(),
                 stateHolder.isBotStopping(),
-                stateHolder.getCurrentStatus());
+                stateHolder.getCurrentStatus(),
+                stateHolder.getLastStopReason(),
+                stateHolder.getLastStopCategory());
     }
 
     @GetMapping("/ai-status")

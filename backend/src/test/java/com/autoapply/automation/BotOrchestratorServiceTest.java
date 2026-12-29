@@ -194,4 +194,49 @@ class BotOrchestratorServiceTest {
         assertFalse(orchestrator.togglePause());
         assertEquals("Scanning LinkedIn (Java Developer)", stateHolder.getCurrentStatus());
     }
+
+    @Test
+    void resolvesClearStopReasonsForNoJobsAuthGateDailyCapAndCompletion() {
+        SearchSettings settings = new SearchSettings();
+        settings.setTargetPlatforms(List.of("Indeed", "Naukri", "LinkedIn"));
+        settings.setDailyApplyCap(25);
+        settings.setMaxJobsPerQuery(10);
+
+        Map<String, Page> readyPages = new LinkedHashMap<>();
+        readyPages.put("LinkedIn", mock(Page.class));
+
+        BotOrchestratorService.StopOutcome noNewJobs = BotOrchestratorService.resolveStopOutcome(
+                settings,
+                readyPages,
+                new BotOrchestratorService.RunSummary(false, false, false, 18, 0, java.util.Set.of()),
+                0);
+        assertEquals("no_jobs", noNewJobs.category());
+        assertTrue(noNewJobs.reason().contains("18 listings, all were already seen"));
+        assertTrue(noNewJobs.reason().contains("Indeed, Naukri"));
+
+        BotOrchestratorService.StopOutcome allAuthBlocked = BotOrchestratorService.resolveStopOutcome(
+                settings,
+                Map.of(),
+                new BotOrchestratorService.RunSummary(false, false, false, 0, 0, java.util.Set.of("LinkedIn")),
+                0);
+        assertEquals("auth_required", allAuthBlocked.category());
+        assertTrue(allAuthBlocked.reason().contains("require sign-in"));
+
+        BotOrchestratorService.StopOutcome capHit = BotOrchestratorService.resolveStopOutcome(
+                settings,
+                readyPages,
+                new BotOrchestratorService.RunSummary(false, true, false, 10, 4, java.util.Set.of()),
+                2);
+        assertEquals("daily_cap", capHit.category());
+        assertTrue(capHit.reason().contains("daily application cap (25)"));
+
+        BotOrchestratorService.StopOutcome completed = BotOrchestratorService.resolveStopOutcome(
+                settings,
+                readyPages,
+                new BotOrchestratorService.RunSummary(false, false, true, 22, 10, java.util.Set.of()),
+                3);
+        assertEquals("completed", completed.category());
+        assertTrue(completed.reason().contains("3 applied"));
+        assertTrue(completed.reason().contains("Max Jobs / Query (10)"));
+    }
 }
