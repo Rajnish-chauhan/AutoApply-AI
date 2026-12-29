@@ -45,10 +45,13 @@ public class AiRagAssistantService {
             "(?i)\\b(write|create|generate|code|implement|debug|fix|solve|build)\\s+(?:a\\s+|an\\s+|the\\s+|me\\s+)?(?:python|java|javascript|typescript|c\\+\\+|c#|sql|html|css|react|node|golang|rust|program|script|function|class|algorithm|app|website|api|leetcode|dsa)\\b"
     );
     private static final Pattern JOB_CONTEXT_PATTERN = Pattern.compile(
-            "(?i)\\b(job|jobs|resume|cv|apply|applied|applying|application|interview|cover\\s+letter|outreach|email|recruiter|hr|role|opening|career|company|linkedin|naukri|indeed|salary|ctc|query|queries|preference|vault|fresher|automation|job\\s+search|job\\s+filter|search\\s+filter|preferred\\s+location)\\b"
+            "(?i)\\b(job|jobs|resume|cv|apply|applied|applying|application|applications|pending|skip|skipped|skips|total|interview|interviews|offer|cover\\s+letter|outreach|email|recruiter|hr|role|roles|opening|openings|career|company|companies|linkedin|naukri|indeed|salary|ctc|query|queries|preference|preferences|vault|fresher|automation|bot|job\\s+search|job\\s+filter|search\\s+filter|filter|filters|preferred\\s+location|location|locations|skill|skills|profile|approval|approvals|suggested|status|stats|count|metrics|experience|notice|dashboard|history)\\b"
+    );
+    private static final Pattern IDENTITY_OR_GREETING_PATTERN = Pattern.compile(
+            "(?i)(?:^\\s*(?:hi|hello|hey|hii|yo|namaste|good\\s+(?:morning|afternoon|evening)|help)[!?.\\s]*$|\\b(?:who\\s+are\\s+you|who\\s+developed\\s+you|who\\s+built\\s+you|who\\s+created\\s+you|who\\s+made\\s+you|what\\s+can\\s+you\\s+do|your\\s+capabilities|about\\s+autoapply)\\b)"
     );
     private static final Pattern QUESTION_ONLY_PATTERN = Pattern.compile(
-            "(?i)^\\s*(what|how|why|when|where|who|explain|tell\\s+me|describe|summarize|list|show)\\b"
+            "(?i)^\\s*(what|how|why|when|where|who|explain|tell\\s+me|describe|summarize|list|show|give\\s+me)\\b"
     );
 
     private final DynamicAiClientFactory aiClientFactory;
@@ -114,10 +117,13 @@ public class AiRagAssistantService {
             return false;
         }
         String trimmed = userMessage.trim();
-        if (JOB_CONTEXT_PATTERN.matcher(trimmed).find()) {
+        if (IDENTITY_OR_GREETING_PATTERN.matcher(trimmed).find()) {
             return false;
         }
-        return CODE_REQUEST_PATTERN.matcher(trimmed).find();
+        if (CODE_REQUEST_PATTERN.matcher(trimmed).find() && !JOB_CONTEXT_PATTERN.matcher(trimmed).find()) {
+            return true;
+        }
+        return !JOB_CONTEXT_PATTERN.matcher(trimmed).find();
     }
 
     public RagChatResponse chat(String sessionId, String userMessage) {
@@ -142,6 +148,8 @@ public class AiRagAssistantService {
                 .collect(Collectors.joining("\n"));
 
         List<JobApplication> allJobs = jobApplicationRepository.findAllByOrderByCreatedAtDesc();
+        JobStatsSummary stats = JobStatsSummary.from(allJobs);
+
         String historyContext = allJobs.stream()
                 .limit(12)
                 .map(j -> "ID=%d | %s | %s | %s | %s | %s".formatted(
@@ -151,10 +159,22 @@ public class AiRagAssistantService {
         String pendingContext = allJobs.stream()
                 .filter(j -> "Approval Needed".equalsIgnoreCase(j.getStatus())
                         || "Suggested".equalsIgnoreCase(j.getStatus())
-                        || "Skipped".equalsIgnoreCase(j.getStatus()))
+                        || "Applying".equalsIgnoreCase(j.getStatus()))
                 .limit(12)
                 .map(j -> "ID=%d | %s - %s (%s, %s)".formatted(
                         j.getId(), j.getTitle(), j.getCompany(), j.getPlatform(), j.getStatus()))
+                .collect(Collectors.joining("\n"));
+
+        String skippedContext = allJobs.stream()
+                .filter(j -> "Skipped".equalsIgnoreCase(j.getStatus())
+                        || "Rejected".equalsIgnoreCase(j.getStatus())
+                        || "Manual User Disapproval".equalsIgnoreCase(j.getStatus()))
+                .limit(10)
+                .map(j -> "ID=%d | %s - %s (%s): %s".formatted(
+                        j.getId(), j.getTitle(), j.getCompany(), j.getPlatform(),
+                        j.getDetail() != null && j.getDetail().length() > 90
+                                ? j.getDetail().substring(0, 90)
+                                : (j.getDetail() != null ? j.getDetail() : "Skipped")))
                 .collect(Collectors.joining("\n"));
 
         StringBuilder webContext = new StringBuilder();
@@ -241,10 +261,16 @@ public class AiRagAssistantService {
                 - Experience Level: %s | Job Type: %s | Workplace: %s | Scope: %s | Locations: %s | Min Score: %d%%
                 - Bot State: %s
 
-                3. Recent Jobs & Pending Apply Queue:
+                3. Exact Live Database Job Counts & Queues (ALWAYS cite these exact numbers when asked):
                 %s
 
-                Pending / Review Queue Candidates:
+                Recent Jobs:
+                %s
+
+                Pending / Review / Outreach Jobs (%d total pending):
+                %s
+
+                Recent Skipped Jobs (%d skipped):
                 %s
 
                 4. Recent Operations Logs:
@@ -267,8 +293,12 @@ public class AiRagAssistantService {
                 settings.getPreferredLocations(),
                 settings.getMinScore(),
                 botStatusDesc,
+                stats.toContextString(),
                 historyContext.isBlank() ? "(No applications recorded yet)" : historyContext,
+                stats.totalPending(),
                 pendingContext.isBlank() ? "(None)" : pendingContext,
+                stats.skipped(),
+                skippedContext.isBlank() ? "(None)" : skippedContext,
                 logsContext,
                 webContext.toString(),
                 userMessage);
@@ -283,10 +313,13 @@ public class AiRagAssistantService {
             String jsonBody = matcher.group(1).trim();
             try {
                 Map<String, Object> cmd = objectMapper.readValue(jsonBody, new TypeReference<>() {});
-                String actionResult = executeAgentCommand(cmd, settings, allJobs);
-                if (actionResult != null && !actionResult.isBlank()) {
-                    executedActions.add(actionResult);
-                    botLogService.info("RAG", "Executed AI Agent command: " + actionResult);
+                String type = cmd != null && cmd.containsKey("type") ? String.valueOf(cmd.get("type")).trim().toLowerCase(Locale.ROOT) : "";
+                if (isActionCommandAllowedForMessage(type, userMessage)) {
+                    String actionResult = executeAgentCommand(cmd, settings, allJobs);
+                    if (actionResult != null && !actionResult.isBlank()) {
+                        executedActions.add(actionResult);
+                        botLogService.info("RAG", "Executed AI Agent command: " + actionResult);
+                    }
                 }
             } catch (Exception ignored) {
             }
@@ -312,10 +345,110 @@ public class AiRagAssistantService {
             if (cleanedReply.isBlank() || cleanedReply.startsWith("AI Service unavailable")) {
                 cleanedReply = summaryLine;
             }
+        } else if (cleanedReply.isBlank() || cleanedReply.startsWith("AI Service unavailable")) {
+            cleanedReply = stats.toReadableSummary();
         }
 
         saveChatMessage(effectiveSession, "assistant", cleanedReply, executedActions);
         return new RagChatResponse(cleanedReply, executedActions);
+    }
+
+    static boolean isActionCommandAllowedForMessage(String type, String userMessage) {
+        if (type == null || type.isBlank() || userMessage == null) {
+            return false;
+        }
+        String lower = userMessage.toLowerCase(Locale.ROOT).trim();
+        boolean readOnlyMetricsAsk = (lower.contains("how many") || lower.contains("count") || lower.contains("total")
+                || lower.contains("pending") || lower.contains("skip"))
+                && QUESTION_ONLY_PATTERN.matcher(userMessage).find()
+                && !lower.contains("start ") && !lower.contains("apply to") && !lower.contains("apply for");
+        if (readOnlyMetricsAsk) {
+            return false;
+        }
+        return switch (type) {
+            case "start_apply", "start_search" ->
+                    lower.contains("start") || lower.contains("run") || lower.contains("begin")
+                            || lower.contains("launch") || lower.contains("search and apply") || lower.contains("apply for");
+            case "pause_apply" -> lower.contains("pause") || lower.contains("hold");
+            case "resume_apply" -> lower.contains("resume") || lower.contains("continue");
+            case "stop_apply" -> lower.contains("stop") || lower.contains("halt") || lower.contains("cancel");
+            case "apply_job", "apply_pending" ->
+                    (lower.contains("apply") || lower.contains("retry") || lower.contains("submit") || lower.contains("approve"))
+                            && !lower.startsWith("why ") && !lower.startsWith("how many ");
+            default -> lower.contains("add") || lower.contains("remove") || lower.contains("set")
+                    || lower.contains("update") || lower.contains("change") || lower.contains("exclude")
+                    || lower.contains("look for") || lower.contains("search ") || lower.contains("my expected")
+                    || lower.contains("prefer");
+        };
+    }
+
+    record JobStatsSummary(
+            long total,
+            long applied,
+            long applying,
+            long approvalNeeded,
+            long suggested,
+            long totalPending,
+            long skipped,
+            long interviewing,
+            long indeed,
+            long naukri,
+            long linkedin,
+            long webSearch) {
+
+        static JobStatsSummary from(List<JobApplication> jobs) {
+            long total = jobs.size();
+            long applied = 0;
+            long applying = 0;
+            long approvalNeeded = 0;
+            long suggested = 0;
+            long skipped = 0;
+            long interviewing = 0;
+            long indeed = 0;
+            long naukri = 0;
+            long linkedin = 0;
+            long webSearch = 0;
+
+            for (JobApplication j : jobs) {
+                String st = j.getStatus() != null ? j.getStatus() : "";
+                if ("Applied".equalsIgnoreCase(st) || "Manual Approval Apply".equalsIgnoreCase(st)) applied++;
+                else if ("Applying".equalsIgnoreCase(st)) applying++;
+                else if ("Approval Needed".equalsIgnoreCase(st)) approvalNeeded++;
+                else if ("Suggested".equalsIgnoreCase(st)) suggested++;
+                else if ("Skipped".equalsIgnoreCase(st) || "Rejected".equalsIgnoreCase(st)
+                        || "Manual User Disapproval".equalsIgnoreCase(st)) skipped++;
+                else if ("Interviewing".equalsIgnoreCase(st)) interviewing++;
+
+                String pl = j.getPlatform() != null ? j.getPlatform() : "";
+                if ("Indeed".equalsIgnoreCase(pl)) indeed++;
+                else if ("Naukri".equalsIgnoreCase(pl)) naukri++;
+                else if ("LinkedIn".equalsIgnoreCase(pl)) linkedin++;
+                else webSearch++;
+            }
+            return new JobStatsSummary(
+                    total, applied, applying, approvalNeeded, suggested,
+                    approvalNeeded + suggested + applying, skipped, interviewing,
+                    indeed, naukri, linkedin, webSearch);
+        }
+
+        String toContextString() {
+            return ("Total Jobs: %d | Applied: %d | Pending Total: %d (Approval Needed: %d, Suggested/Outreach: %d, In Progress/Applying: %d) "
+                    + "| Skipped/Rejected: %d | Interviewing: %d | Platforms -> Indeed: %d, Naukri: %d, LinkedIn: %d, Web Search: %d")
+                    .formatted(total, applied, totalPending, approvalNeeded, suggested, applying,
+                            skipped, interviewing, indeed, naukri, linkedin, webSearch);
+        }
+
+        String toReadableSummary() {
+            return ("Current Job Summary:\n"
+                    + "- Total Jobs Tracked: %d\n"
+                    + "- Applied: %d\n"
+                    + "- Pending Total: %d (Approval Needed: %d, Suggested/Outreach: %d, Applying: %d)\n"
+                    + "- Skipped / Rejected: %d\n"
+                    + "- Interviewing: %d\n"
+                    + "- Platforms: LinkedIn (%d), Naukri (%d), Indeed (%d), Web Search (%d)")
+                    .formatted(total, applied, totalPending, approvalNeeded, suggested, applying,
+                            skipped, interviewing, linkedin, naukri, indeed, webSearch);
+        }
     }
 
     private String executeAgentCommand(Map<String, Object> cmd, SearchSettings settings, List<JobApplication> allJobs) {

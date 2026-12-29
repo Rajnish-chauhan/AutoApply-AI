@@ -26,6 +26,9 @@ public class BotLogService {
     private static final String REDIS_LOGS_KEY = "autoapply:logs:recent";
     private static final int MAX_LOG_ENTRIES = 500;
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final java.util.regex.Pattern SECRET_TOKEN_PATTERN = java.util.regex.Pattern.compile(
+            "(?i)(Bearer\\s+[A-Za-z0-9._-]+|sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{16,}|gsk_[A-Za-z0-9]{16,}|([?&](?:key|api_key|token|password)=)[^&\\s]+)"
+    );
 
     private final ConcurrentLinkedDeque<String> memoryRing = new ConcurrentLinkedDeque<>();
     private final CopyOnWriteArrayList<SseEmitter> sseEmitters = new CopyOnWriteArrayList<>();
@@ -61,9 +64,20 @@ public class BotLogService {
         append("INFO", "BOT", message);
     }
 
+    public static String redactSecrets(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return raw != null ? raw : "";
+        }
+        return SECRET_TOKEN_PATTERN.matcher(raw).replaceAll(mr -> {
+            String prefix = mr.group(2);
+            return prefix != null ? prefix + "[REDACTED]" : "[REDACTED]";
+        });
+    }
+
     private void append(String level, String category, String message) {
-        String formatted = "[" + LocalDateTime.now().format(TS_FMT) + "] " + message;
-        log.info("[{}] {}", category, message);
+        String safeMessage = redactSecrets(message);
+        String formatted = "[" + LocalDateTime.now().format(TS_FMT) + "] " + safeMessage;
+        log.info("[{}] {}", category, safeMessage);
 
         memoryRing.addLast(formatted);
         while (memoryRing.size() > MAX_LOG_ENTRIES) {

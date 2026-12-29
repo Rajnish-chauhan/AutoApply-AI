@@ -177,7 +177,8 @@ public class SettingsController {
                 best = cur.getMessage();
             }
         }
-        return best;
+        String raw = best;
+        return BotLogService.redactSecrets(raw);
     }
 
     public record SettingsResponse(

@@ -28,11 +28,11 @@ import java.util.regex.Pattern;
 @Service
 public class BotOrchestratorService {
 
-    private static final int SLICE_BATCH_SIZE = 2;
     private static final int MAX_PLATFORM_PAGES = 25;
     private static final Pattern CAREER_URL_PATTERN = Pattern.compile("(?i)Career\\s+(?:Page|Link):\\s*(https?://\\S+)");
 
     private final ConcurrentLinkedQueue<JobApplication> approvedJobQueue = new ConcurrentLinkedQueue<>();
+    private final java.util.concurrent.atomic.AtomicBoolean standaloneDrainScheduled = new java.util.concurrent.atomic.AtomicBoolean(false);
     private final ExecutorService singleApplyExecutor = Executors.newSingleThreadExecutor(
             Thread.ofVirtual().name("autoapply-single-apply-", 0).factory());
     private final BotStateHolder stateHolder;
@@ -325,7 +325,7 @@ public class BotOrchestratorService {
             botLogService.warn("BOT", "None of the selected job portals in Job Search Filters are signed in or ready.");
             return new RunSummary(false, false, false, 0, 0, Set.of());
         } else {
-            botLogService.info("BOT", "Round-robin rotation active across: " + String.join(" -> ", rotationPlatforms));
+            botLogService.info("BOT", "Sequential portal-by-portal apply active across: " + String.join(" -> ", rotationPlatforms));
         }
 
         int maxJobs = (settings.getMaxJobsPerQuery() >= 9999 || settings.getMaxJobsPerQuery() <= 0)
@@ -333,49 +333,41 @@ public class BotOrchestratorService {
                 : settings.getMaxJobsPerQuery();
 
         Set<String> blockedPlatforms = new LinkedHashSet<>();
-        Set<String> exhaustedKeys = new HashSet<>();
-        Map<String, Integer> processedCounts = new HashMap<>();
-        Map<String, Integer> pageIndices = new HashMap<>();
         int totalListingsSeen = 0;
         int totalUnseenProcessed = 0;
         boolean safetyCapReached = false;
         boolean maxPerQueryReached = false;
 
-        for (int pass = 0; pass < MAX_PLATFORM_PAGES && stateHolder.isBotRunning(); pass++) {
-            boolean anyProgress = false;
+        // Complete each enabled portal and query sequentially one-by-one without continuously switching tabs.
+        for (String platform : rotationPlatforms) {
+            if (!stateHolder.isBotRunning()) {
+                return new RunSummary(false, safetyCapReached, maxPerQueryReached,
+                        totalListingsSeen, totalUnseenProcessed, blockedPlatforms);
+            }
+            if (blockedPlatforms.contains(platform)) {
+                continue;
+            }
 
+            int maxPagesForPlatform = "Web Search".equals(platform) ? 1 : MAX_PLATFORM_PAGES;
             for (String query : queries) {
-                for (String platform : rotationPlatforms) {
-                    if (!stateHolder.isBotRunning()) {
-                        return new RunSummary(false, safetyCapReached, maxPerQueryReached,
-                                totalListingsSeen, totalUnseenProcessed, blockedPlatforms);
-                    }
-                    if (blockedPlatforms.contains(platform)) {
-                        continue;
-                    }
-                    if (pass > 0 && "Web Search".equals(platform)) {
-                        continue;
-                    }
+                if (!stateHolder.isBotRunning() || blockedPlatforms.contains(platform)) {
+                    break;
+                }
+                int processedForKey = 0;
+                int activePageNum = 0;
 
-                    String key = platform + "::" + query;
-                    if (exhaustedKeys.contains(key)) {
-                        continue;
-                    }
-
-                    int alreadyDone = processedCounts.getOrDefault(key, 0);
-                    int sliceCap = maxJobs == Integer.MAX_VALUE
-                            ? SLICE_BATCH_SIZE
-                            : Math.min(SLICE_BATCH_SIZE, maxJobs - alreadyDone);
-                    if (sliceCap <= 0) {
+                for (int pass = 0; pass < maxPagesForPlatform && stateHolder.isBotRunning(); pass++) {
+                    int remaining = maxJobs == Integer.MAX_VALUE
+                            ? Integer.MAX_VALUE
+                            : (maxJobs - processedForKey);
+                    if (remaining <= 0) {
                         maxPerQueryReached = true;
-                        exhaustedKeys.add(key);
-                        continue;
+                        break;
                     }
 
                     drainApprovedJobsOnOwnerThread(context);
 
-                    int activePageNum = pageIndices.getOrDefault(key, 0);
-                    String statusLabel = "Searching Jobs · " + platform + " (" + query + ")";
+                    String statusLabel = "Applying One-by-One · " + platform + " (" + query + ")";
                     stateHolder.setCurrentStatus(statusLabel);
                     botLogService.broadcastStatus(Map.of(
                             "running", true,
@@ -384,7 +376,7 @@ public class BotOrchestratorService {
                             "status", statusLabel));
 
                     PlatformCrawlerService.CrawlSliceResult result = crawlerService.crawlPlatformQuerySlice(
-                            platform, platformPages.get(platform), context, query, activePageNum, sliceCap);
+                            platform, platformPages.get(platform), context, query, activePageNum, remaining);
 
                     totalListingsSeen += result.listingsFound();
                     totalUnseenProcessed += result.unseenProcessed();
@@ -396,33 +388,25 @@ public class BotOrchestratorService {
                     }
                     if (result.blockedByHumanGate()) {
                         blockedPlatforms.add(platform);
-                        botLogService.warn("BOT", "Paused " + platform + " for remainder of cycle due to login/verification gate; continuing other platforms.");
-                        continue;
+                        botLogService.warn("BOT", "Paused " + platform + " for remainder of cycle due to login/verification gate; continuing next portal.");
+                        break;
                     }
 
-                    int updatedTotal = alreadyDone + result.unseenProcessed();
-                    processedCounts.put(key, updatedTotal);
-
+                    processedForKey += result.unseenProcessed();
+                    if (processedForKey >= maxJobs && maxJobs != Integer.MAX_VALUE) {
+                        maxPerQueryReached = true;
+                        break;
+                    }
+                    if (result.listingsFound() == 0) {
+                        break;
+                    }
                     if (result.pageExhausted()) {
-                        pageIndices.put(key, activePageNum + 1);
-                    }
-
-                    if (result.listingsFound() == 0 || updatedTotal >= maxJobs) {
-                        if (updatedTotal >= maxJobs && maxJobs != Integer.MAX_VALUE) {
-                            maxPerQueryReached = true;
-                        }
-                        exhaustedKeys.add(key);
-                    }
-                    if (result.listingsFound() > 0 || result.unseenProcessed() > 0) {
-                        anyProgress = true;
+                        activePageNum++;
                     }
                 }
             }
-
-            if (!anyProgress) {
-                break;
-            }
         }
+        drainApprovedJobsOnOwnerThread(context);
         return new RunSummary(false, safetyCapReached, maxPerQueryReached,
                 totalListingsSeen, totalUnseenProcessed, blockedPlatforms);
     }
@@ -531,25 +515,63 @@ public class BotOrchestratorService {
             return;
         }
 
+        approvedJobQueue.offer(job);
+        botLogService.info("APPLY", "Queued selected job '" + job.getTitle() + "' for sequential one-by-one apply.");
+        if (!standaloneDrainScheduled.compareAndSet(false, true)) {
+            return;
+        }
+
         singleApplyExecutor.submit(() -> {
-            if (stateHolder.isBotRunning() && stateHolder.getActiveBrowserContext() != null) {
-                approvedJobQueue.offer(job);
-                botLogService.info("APPLY", "Queued selected job '" + job.getTitle() + "' for active Playwright session.");
-                return;
-            }
-            try (Playwright playwright = Playwright.create();
-                 BrowserContext standalone = launchBrowserWithRetry(playwright)) {
-                Page page = standalone.pages().isEmpty() ? standalone.newPage() : standalone.pages().getFirst();
-                browserManager.enforceMaxTabs(standalone, 1, page);
-                try {
-                    processSingleApply(standalone, page, job);
-                } finally {
-                    browserManager.closeAllTabsCleanly(standalone);
+            try {
+                if (approvedJobQueue.isEmpty()) {
+                    return;
                 }
-            } catch (Exception e) {
-                String errMsg = "Automated apply could not launch browser session (" + e.getMessage() + ") — queued for human intervention.";
-                botLogService.error("APPLY", errMsg);
-                escalateSelectedJobToHumanIntervention(job, errMsg);
+                if (stateHolder.isBotRunning() && stateHolder.getActiveBrowserContext() != null) {
+                    return;
+                }
+                try (Playwright playwright = Playwright.create();
+                     BrowserContext standalone = launchBrowserWithRetry(playwright)) {
+                    Page page = standalone.pages().isEmpty() ? standalone.newPage() : standalone.pages().getFirst();
+                    browserManager.enforceMaxTabs(standalone, 1, page);
+                    try {
+                        int processedCount = 0;
+                        JobApplication nextJob;
+                        while ((nextJob = approvedJobQueue.poll()) != null) {
+                            page = browserManager.ensureLivePage(standalone, page);
+                            browserManager.enforceMaxTabs(standalone, 1, page);
+                            try {
+                                processSingleApply(standalone, page, nextJob);
+                            } finally {
+                                browserManager.enforceMaxTabs(standalone, 1, page);
+                            }
+                            processedCount++;
+                            if (!approvedJobQueue.isEmpty()) {
+                                int waitSec = (processedCount % 5 == 0)
+                                        ? java.util.concurrent.ThreadLocalRandom.current().nextInt(35, 55)
+                                        : java.util.concurrent.ThreadLocalRandom.current().nextInt(5, 11);
+                                botLogService.info("ANTI-BAN", "Waiting " + waitSec + "s before next selected job...");
+                                PlaywrightBrowserManager.sleepSeconds(waitSec);
+                            }
+                        }
+                    } finally {
+                        browserManager.closeAllTabsCleanly(standalone);
+                    }
+                } catch (Exception e) {
+                    String errMsg = "Automated apply could not launch browser session (" + e.getMessage() + ") — queued for human intervention.";
+                    botLogService.error("APPLY", errMsg);
+                    JobApplication remaining;
+                    while ((remaining = approvedJobQueue.poll()) != null) {
+                        escalateSelectedJobToHumanIntervention(remaining, errMsg);
+                    }
+                }
+            } finally {
+                standaloneDrainScheduled.set(false);
+                if (!approvedJobQueue.isEmpty() && !stateHolder.isBotRunning()) {
+                    JobApplication retryPeek = approvedJobQueue.poll();
+                    if (retryPeek != null) {
+                        applySingleApprovedJobAsync(retryPeek);
+                    }
+                }
             }
         });
     }
@@ -618,7 +640,10 @@ public class BotOrchestratorService {
                     job.getScreenshotPath(),
                     "");
 
-            if (!applied && !extractedCareerUrl.isBlank() && !extractedCareerUrl.equals(targetUrl) && !isAlreadyAppliedInDb(job.getId())) {
+            if (!applied && !extractedCareerUrl.isBlank()
+                    && !extractedCareerUrl.equals(targetUrl)
+                    && !extractedCareerUrl.equals(page.url())
+                    && !isAlreadyAppliedInDb(job.getId())) {
                 botLogService.info("APPLY", "Primary path incomplete — trying extracted Career Page fallback (" + extractedCareerUrl + ")...");
                 page = browserManager.ensureLivePage(context, page);
                 applied = crawlerService.attemptExternalUrlFallback(

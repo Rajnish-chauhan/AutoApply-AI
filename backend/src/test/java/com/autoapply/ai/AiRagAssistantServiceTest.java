@@ -50,11 +50,22 @@ class AiRagAssistantServiceTest {
         assertTrue(AiRagAssistantService.isOffTopicNonJobRequest("Write a python script to scrape websites"));
         assertTrue(AiRagAssistantService.isOffTopicNonJobRequest("Generate a Java algorithm for binary search"));
         assertTrue(AiRagAssistantService.isOffTopicNonJobRequest("Build a react todo app"));
+        assertTrue(AiRagAssistantService.isOffTopicNonJobRequest("What is the capital of France?"));
+        assertTrue(AiRagAssistantService.isOffTopicNonJobRequest("Tell me a joke about cats"));
 
         assertFalse(AiRagAssistantService.isOffTopicNonJobRequest("Search Java Spring Boot Developer jobs in India"));
         assertFalse(AiRagAssistantService.isOffTopicNonJobRequest("Summarize my resume and fresher experience"));
         assertFalse(AiRagAssistantService.isOffTopicNonJobRequest("Write an outreach email for Deloitte"));
+        assertFalse(AiRagAssistantService.isOffTopicNonJobRequest("How many pending jobs, skipped jobs, and total jobs do I have?"));
         assertFalse(AiRagAssistantService.isOffTopicNonJobRequest("Who are you and who developed you?"));
+    }
+
+    @Test
+    void blocksSpuriousMutatingCommandsOnReadOnlyStatsQueries() {
+        assertFalse(AiRagAssistantService.isActionCommandAllowedForMessage("pause_apply", "How many pending and skipped jobs?"));
+        assertFalse(AiRagAssistantService.isActionCommandAllowedForMessage("apply_job", "How many pending jobs do I have?"));
+        assertTrue(AiRagAssistantService.isActionCommandAllowedForMessage("apply_job", "Apply to Scoutit"));
+        assertTrue(AiRagAssistantService.isActionCommandAllowedForMessage("start_apply", "Start job search"));
     }
 
     @Test

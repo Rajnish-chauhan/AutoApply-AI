@@ -316,6 +316,16 @@ class AutoApplyContextAndApiIntegrationTest {
         mockMvc.perform(multipart("/api/profile/resume/upload").file(badFile))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Invalid Request"));
+
+        MockMultipartFile disguisedFile = new MockMultipartFile(
+                "file",
+                "fake.pdf",
+                MediaType.APPLICATION_PDF_VALUE,
+                "#!/bin/sh\necho not a pdf".getBytes());
+
+        mockMvc.perform(multipart("/api/profile/resume/upload").file(disguisedFile))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid Request"));
     }
 
     @Test

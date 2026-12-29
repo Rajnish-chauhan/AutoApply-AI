@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -33,6 +34,7 @@ public class PlatformCrawlerService {
     private final JobSearchFilterService jobSearchFilterService;
     private final BotLogService botLogService;
     private final Path screenshotsDir;
+    private final java.util.concurrent.atomic.AtomicInteger sessionApplyStreak = new java.util.concurrent.atomic.AtomicInteger(0);
 
     public PlatformCrawlerService(
             BotStateHolder stateHolder,
@@ -114,6 +116,13 @@ public class PlatformCrawlerService {
         int minD = Math.max(1, settings.getMinDelaySeconds());
         int maxD = Math.max(minD, settings.getMaxDelaySeconds());
         int delay = ThreadLocalRandom.current().nextInt(minD, maxD + 1);
+        int streak = sessionApplyStreak.incrementAndGet();
+        if (streak > 0 && streak % 5 == 0) {
+            int breakSec = Math.max(delay, ThreadLocalRandom.current().nextInt(45, 76));
+            botLogService.info("ANTI-BAN", "Human cooldown pause (" + breakSec + "s after " + streak + " applications) to prevent portal rate-limit/ban...");
+            browserManager.sleepWhileRunning(breakSec);
+            return;
+        }
         botLogService.info("DELAY", "Human emulation delay: waiting " + delay + "s...");
         browserManager.sleepWhileRunning(delay);
     }
@@ -526,10 +535,14 @@ public class PlatformCrawlerService {
         Page spawnedPopup = null;
         try {
             try {
+                formPage.waitForLoadState(com.microsoft.playwright.options.LoadState.DOMCONTENTLOADED);
+            } catch (Exception ignored) {
+            }
+            try {
                 formPage.waitForSelector(
                         "input:visible:not([type='search']), select:visible, textarea:visible, input[type='file'], " +
                                 "[role='button']:visible:has-text('Apply'), button:visible:has-text('Apply'), a:visible:has-text('Apply')",
-                        new Page.WaitForSelectorOptions().setTimeout(4500));
+                        new Page.WaitForSelectorOptions().setTimeout(6000));
             } catch (Exception ignored) {
             }
 
@@ -657,6 +670,7 @@ public class PlatformCrawlerService {
                     formAutofillerService.autoFillFormWithOutcome(formPage, title, company, jobUrl, platform);
             return persistAutofillOutcome(platform, title, company, jobUrl, careerUrl, eval, outcome, screenshotPath);
         } catch (Exception e) {
+            botLogService.warn(platform.toUpperCase(), "External career page apply check failed (" + e.getMessage() + ") — saving link.");
             String detail = "Career Link: " + jobUrl;
             jobApplicationService.saveOrUpdate(jobUrl, title, company, platform, "Suggested", detail,
                     eval.score(), eval.reason(), null, screenshotPath);
@@ -1210,6 +1224,9 @@ public class PlatformCrawlerService {
         return new CrawlSliceResult(totalFound, unseenProcessed, false, false, pageExhausted);
     }
 
+    private record LinkedInCardSnapshot(String canonicalHref, String title, String company, String cardLoc) {
+    }
+
     /**
      * Returns updated unseenProcessed count, or -2 (human gate hit) / -3 (safety limit hit).
      */
@@ -1222,17 +1239,12 @@ public class PlatformCrawlerService {
             int unseenProcessed,
             int cap,
             int totalFound) {
+        List<LinkedInCardSnapshot> snapshots = new ArrayList<>();
         for (Locator card : cards) {
-            checkPause();
-            if (!stateHolder.isBotRunning() || unseenProcessed >= cap) {
+            if (!stateHolder.isBotRunning()) {
                 break;
             }
-            if (checkSafetyLimit()) {
-                return -3;
-            }
-
             try {
-                card.scrollIntoViewIfNeeded();
                 String componentKey = card.getAttribute("componentkey");
                 String title = "";
                 String company = "Unknown Company";
@@ -1246,7 +1258,7 @@ public class PlatformCrawlerService {
                         if (!seenCardUrls.add(canonicalHref)) {
                             continue;
                         }
-                        String rawText = card.innerText();
+                        String rawText = card.innerText(new Locator.InnerTextOptions().setTimeout(2000));
                         if (rawText != null && rawText.toLowerCase().contains("\napplied")) {
                             continue;
                         }
@@ -1269,12 +1281,10 @@ public class PlatformCrawlerService {
                 }
 
                 if (canonicalHref.isBlank()) {
-                    card.click();
-                    browserManager.sleepPauseAware(1);
                     Locator titleEl = card.locator("a.job-card-list__title, .artdeco-entity-lockup__title a, a.job-card-container__link, a[href*='/jobs/view/'], a[data-control-id]");
                     if (titleEl.count() == 0) continue;
 
-                    title = titleEl.first().innerText().trim().split("\\R")[0];
+                    title = titleEl.first().innerText(new Locator.InnerTextOptions().setTimeout(2000)).trim().split("\\R")[0];
                     String href = titleEl.first().getAttribute("href");
                     if (href == null || href.isBlank()) continue;
                     if (href.startsWith("/")) href = "https://www.linkedin.com" + href;
@@ -1284,34 +1294,45 @@ public class PlatformCrawlerService {
                     }
 
                     Locator compEl = card.locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle, .job-card-container__company-name, span[dir='ltr']");
-                    company = compEl.count() > 0 ? compEl.first().innerText().trim().split("\\R")[0] : "Unknown Company";
+                    company = compEl.count() > 0 ? compEl.first().innerText(new Locator.InnerTextOptions().setTimeout(1500)).trim().split("\\R")[0] : "Unknown Company";
                     Locator locEl = card.locator(".job-card-container__metadata-wrapper li, .artdeco-entity-lockup__caption");
-                    cardLoc = locEl.count() > 0 ? locEl.first().innerText().trim().split("\\R")[0] : "";
+                    cardLoc = locEl.count() > 0 ? locEl.first().innerText(new Locator.InnerTextOptions().setTimeout(1500)).trim().split("\\R")[0] : "";
                 }
 
                 if (title.isBlank()) title = "Software Role";
-                if (jobApplicationService.isAlreadySeen(canonicalHref, title, company)) {
-                    botLogService.info("LINKEDIN", "Skipped duplicate listing: " + title + " at " + company);
-                    continue;
-                }
-                JobSearchFilterService.FilterDecision cardDecision = jobSearchFilterService.evaluateTitleAndCard(
-                        "LinkedIn", activeQuery, title, cardLoc, settings);
-                if (!cardDecision.allowed()) {
-                    botLogService.info("FILTER", "LinkedIn skipped '" + title + "': " + cardDecision.reason());
-                    jobApplicationService.saveOrUpdate(canonicalHref, title, company, "LinkedIn", "Skipped", cardDecision.reason(), 0, cardDecision.reason(), null, null);
-                    continue;
-                }
-                unseenProcessed++;
+                snapshots.add(new LinkedInCardSnapshot(canonicalHref, title, company, cardLoc));
+            } catch (Exception ignored) {
+            }
+        }
 
-                boolean humanGateHit = inspectAndEvaluateListing(
-                        "LinkedIn", activeQuery, title, company, cardLoc, canonicalHref,
-                        ".jobs-description__content, .jobs-box__html-content, #job-details, .jobs-description, div[class*='description']",
-                        context);
-                if (humanGateHit) {
-                    return -2;
-                }
-            } catch (Exception e) {
-                botLogService.warn("LINKEDIN", "Card processing error: " + e.getMessage());
+        for (LinkedInCardSnapshot snap : snapshots) {
+            checkPause();
+            if (!stateHolder.isBotRunning() || unseenProcessed >= cap) {
+                break;
+            }
+            if (checkSafetyLimit()) {
+                return -3;
+            }
+
+            if (jobApplicationService.isAlreadySeen(snap.canonicalHref(), snap.title(), snap.company())) {
+                botLogService.info("LINKEDIN", "Skipped duplicate listing: " + snap.title() + " at " + snap.company());
+                continue;
+            }
+            JobSearchFilterService.FilterDecision cardDecision = jobSearchFilterService.evaluateTitleAndCard(
+                    "LinkedIn", activeQuery, snap.title(), snap.cardLoc(), settings);
+            if (!cardDecision.allowed()) {
+                botLogService.info("FILTER", "LinkedIn skipped '" + snap.title() + "': " + cardDecision.reason());
+                jobApplicationService.saveOrUpdate(snap.canonicalHref(), snap.title(), snap.company(), "LinkedIn", "Skipped", cardDecision.reason(), 0, cardDecision.reason(), null, null);
+                continue;
+            }
+            unseenProcessed++;
+
+            boolean humanGateHit = inspectAndEvaluateListing(
+                    "LinkedIn", activeQuery, snap.title(), snap.company(), snap.cardLoc(), snap.canonicalHref(),
+                    ".jobs-description__content, .jobs-box__html-content, #job-details, .jobs-description, div[class*='description']",
+                    context);
+            if (humanGateHit) {
+                return -2;
             }
         }
         return unseenProcessed;
@@ -1504,12 +1525,16 @@ public class PlatformCrawlerService {
                             "Skipped", "Job is no longer accepting applications",
                             0, "No longer accepting applications", null, null);
                 } else {
+                    browserManager.humanReadAndScroll(descPage);
                     extractFullPageContacts(descPage, company, title, platform, href);
                     appliedInteractively = processJobEvaluation(activeQuery, title, company, cardLocation, href, descText, platform, descPage, context);
                 }
             }
         } catch (Exception e) {
-            botLogService.warn(platform.toUpperCase(), "Inspection error: " + e.getMessage());
+            String msg = e.getMessage() != null ? e.getMessage() : "";
+            if (!descPage.isClosed() || !msg.contains("TargetClosedError")) {
+                botLogService.warn(platform.toUpperCase(), "Inspection notice: " + msg);
+            }
         } finally {
             if (!descPage.isClosed()) {
                 try {

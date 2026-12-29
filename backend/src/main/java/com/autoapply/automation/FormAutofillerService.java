@@ -209,6 +209,7 @@ public class FormAutofillerService {
                             fillTextInputWithAutocomplete(field, page, deterministicTopicYears.get());
                             botLogService.info("AUTOFILL", "Matched fresher experience '" + label + "' -> '" + deterministicTopicYears.get() + "'");
                             filledCount++;
+                            humanFieldPause(page);
                             continue;
                         }
 
@@ -220,6 +221,7 @@ public class FormAutofillerService {
                             fillTextInputWithAutocomplete(field, page, toFill);
                             botLogService.info("AUTOFILL", "Auto-filled '" + label + "' from QA Vault");
                             filledCount++;
+                            humanFieldPause(page);
                             continue;
                         }
 
@@ -229,6 +231,7 @@ public class FormAutofillerService {
                             fillTextInputWithAutocomplete(field, page, toFill);
                             botLogService.info("AUTOFILL", "AI-filled '" + label + "' -> '" + toFill + "'");
                             filledCount++;
+                            humanFieldPause(page);
                             continue;
                         }
 
@@ -384,7 +387,7 @@ public class FormAutofillerService {
                         }
 
                         String question = extractGroupQuestion(group, page, options, optionLabels);
-                        if (question.isBlank()) {
+                        if (question.isBlank() || isNonQuestionSubmitSection(question, optionLabels)) {
                             continue;
                         }
                         boolean required = isRequiredField(group, question) || isGroupRequiredError(group);
@@ -457,16 +460,26 @@ public class FormAutofillerService {
                     }
                 }
 
-                // 5. Resume PDF upload (skip if resume already attached in step)
+                // 5. Resume PDF upload (skip if resume already attached or uploaded once in this step)
                 String resumePathStr = profile.getResumePath();
                 if (resumePathStr != null && !resumePathStr.isBlank() && !isResumeAlreadyAttachedInStep(page, scope)) {
                     Path resumePath = Paths.get(resumePathStr);
                     if (Files.exists(resumePath)) {
                         for (Locator fi : queryInScope(page, scope, "input[type='file']").all()) {
                             try {
+                                String fiLabel = getFieldLabel(fi, page).toLowerCase();
+                                if (fiLabel.contains("cover letter")
+                                        || fiLabel.contains("photo")
+                                        || fiLabel.contains("image")
+                                        || fiLabel.contains("portfolio")
+                                        || fiLabel.contains("certificate")
+                                        || fiLabel.contains("transcript")) {
+                                    continue;
+                                }
                                 fi.setInputFiles(resumePath);
                                 botLogService.info("AUTOFILL", "Uploaded resume: " + resumePath.getFileName());
                                 filledCount++;
+                                break;
                             } catch (Exception ignored) {
                             }
                         }
@@ -751,7 +764,7 @@ public class FormAutofillerService {
                 }
                 String rawDrawerText = "";
                 try {
-                    rawDrawerText = bot.innerText();
+                    rawDrawerText = bot.innerText(new Locator.InnerTextOptions().setTimeout(2500));
                 } catch (Exception ignored) {
                 }
                 final String drawerText = rawDrawerText;
@@ -783,14 +796,22 @@ public class FormAutofillerService {
                         filled++;
                     }
                 } else {
-                    Locator textInput = bot.locator("input[type='text']:visible, input[type='number']:visible, input:not([type]):visible, textarea:visible");
+                    Locator textInput = bot.locator(
+                            "input[type='text']:visible, input[type='number']:visible, input:not([type]):visible, " +
+                                    "textarea:visible, div.textArea[contenteditable='true']:visible, [contenteditable='true']:visible");
                     if (textInput.count() > 0) {
-                        String q = promptQuestion.isBlank() ? getFieldLabel(textInput.first(), page) : promptQuestion;
+                        Locator activeInput = textInput.first();
+                        String q = promptQuestion.isBlank() ? getFieldLabel(activeInput, page) : promptQuestion;
                         Optional<String> answer = resolveFresherTopicExperienceYears(q, profile)
                                 .or(() -> matchVault(q, profile))
                                 .or(() -> aiFormAnswerService.answerFormQuestion(q, jobTitle, company, drawerText));
                         if (answer.isPresent()) {
-                            textInput.first().fill(clampAnswerForField(textInput.first(), q, answer.get(), profile));
+                            String val = clampAnswerForField(activeInput, q, answer.get(), profile);
+                            try {
+                                activeInput.click(new Locator.ClickOptions().setTimeout(2500));
+                            } catch (Exception ignored) {
+                            }
+                            activeInput.fill(val);
                             filled++;
                         }
                     }
@@ -798,9 +819,10 @@ public class FormAutofillerService {
 
                 Locator saveBtn = bot.locator(
                         "button.sendMsg:visible, div.sendMsg:visible, div.chatbot_SendMessage:visible, " +
-                                "button:visible:has-text('Save'), button:visible:has-text('Submit'), button:visible:has-text('Send')");
+                                "button:visible:has-text('Save'), div[class*='save' i]:visible, " +
+                                "button:visible:has-text('Submit'), button:visible:has-text('Send')");
                 if (saveBtn.count() > 0) {
-                    saveBtn.first().click();
+                    saveBtn.first().click(new Locator.ClickOptions().setTimeout(3000));
                     Thread.sleep(1500);
                 } else {
                     break;
@@ -818,7 +840,7 @@ public class FormAutofillerService {
         try {
             Locator msgs = bot.locator(".botMsg:visible, [class*='botMsg' i]:visible, li.botItem:visible");
             if (msgs.count() > 0) {
-                String txt = msgs.last().innerText();
+                String txt = msgs.last().innerText(new Locator.InnerTextOptions().setTimeout(2000));
                 if (txt != null && !txt.isBlank()) {
                     return txt.replaceAll("\\s+", " ").trim();
                 }
@@ -837,12 +859,39 @@ public class FormAutofillerService {
         return "";
     }
 
+    private void humanFieldPause(Page page) {
+        if (page == null || page.isClosed()) {
+            return;
+        }
+        try {
+            if (page.context() == null) {
+                return;
+            }
+            Thread.sleep(java.util.concurrent.ThreadLocalRandom.current().nextInt(180, 420));
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private boolean isNonQuestionSubmitSection(String question, List<String> optionLabels) {
+        if (question == null) {
+            return false;
+        }
+        String lower = question.trim().toLowerCase();
+        if (lower.matches("^(?:\\d+\\.?\\s*)?(?:submit(?:\\s+application)?|review(?:\\s+application)?|apply\\s+now|finish)\\b.*")) {
+            return true;
+        }
+        return optionLabels != null && !optionLabels.isEmpty()
+                && optionLabels.stream().allMatch(o -> "unknown".equalsIgnoreCase(o) || o.toLowerCase().contains("submit"));
+    }
+
     private String extractVisibleValidationSummary(Page page, Locator scope) {
         try {
             Locator errs = queryInScope(page, scope,
                     ".artdeco-inline-feedback--error:visible, [role='alert']:visible, .fb-dash-form-element__error:visible, [class*='error-message' i]:visible");
             if (errs.count() > 0) {
-                String t = errs.first().innerText();
+                String t = errs.first().innerText(new Locator.InnerTextOptions().setTimeout(1500));
                 if (t != null && !t.isBlank()) {
                     String collapsed = t.replaceAll("\\s+", " ").trim();
                     return collapsed.length() > 140 ? collapsed.substring(0, 140) : collapsed;

@@ -105,7 +105,7 @@ class FormAutofillerServiceTest {
         CandidateProfile profile = new CandidateProfile();
         profile.setFullName("Rajnish Chauhan");
         profile.setCountryCode("+91");
-        profile.setPhone("8354003243");
+        profile.setPhone("9876543210");
         CandidateQaVault qa = profile.getQaVault();
         qa.setCurrentCtc("4.5");
         qa.setNoticePeriod("Immediate");
@@ -128,7 +128,7 @@ class FormAutofillerServiceTest {
         CandidateProfile profile = new CandidateProfile();
         profile.setEmail("rajnish@example.com");
         profile.setCountryCode("+91");
-        profile.setPhone("8354003243");
+        profile.setPhone("9876543210");
         profile.getQaVault().setNoticePeriod("Immediate");
         when(configurationService.getOrCreateProfile()).thenReturn(profile);
 
@@ -436,14 +436,16 @@ class FormAutofillerServiceTest {
         when(page.locator(contains("div.chatbot_Drawer:visible"))).thenReturn(drawer);
         when(drawer.count()).thenReturn(1, 1, 0);
         when(drawer.first()).thenReturn(bot);
-        when(bot.innerText()).thenReturn("What is your expected CTC?");
+        lenient().when(bot.innerText()).thenReturn("What is your expected CTC?");
+        lenient().when(bot.innerText(any())).thenReturn("What is your expected CTC?");
 
         Locator botMsg = mock(Locator.class);
         Locator lastMsg = mock(Locator.class);
         when(bot.locator(contains(".botMsg:visible"))).thenReturn(botMsg);
         when(botMsg.count()).thenReturn(1);
         when(botMsg.last()).thenReturn(lastMsg);
-        when(lastMsg.innerText()).thenReturn("What is your expected CTC?");
+        lenient().when(lastMsg.innerText()).thenReturn("What is your expected CTC?");
+        lenient().when(lastMsg.innerText(any())).thenReturn("What is your expected CTC?");
 
         Locator input = mock(Locator.class);
         Locator inputFirst = mock(Locator.class);
@@ -462,6 +464,6 @@ class FormAutofillerServiceTest {
 
         assertTrue(outcome.submitted(), "Naukri chatbot submission should succeed cleanly");
         verify(inputFirst).fill("6");
-        verify(saveFirst).click();
+        verify(saveFirst).click(any());
     }
 }

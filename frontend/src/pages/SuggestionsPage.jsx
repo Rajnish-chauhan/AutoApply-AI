@@ -229,21 +229,29 @@ export function SuggestionsPage({ refreshAll }) {
     }
   };
 
+  const openSafeExternalUrl = (raw) => {
+    if (!raw || typeof raw !== 'string') return;
+    const trimmed = raw.trim();
+    if (/^(https?:\/\/|mailto:)/i.test(trimmed)) {
+      window.open(trimmed, '_blank', 'noopener,noreferrer');
+    }
+  };
+
   const handleOpenTarget = () => {
     if (!selectedJob) return;
     if (selectedJob.careerUrl) {
-      window.open(selectedJob.careerUrl, '_blank');
+      openSafeExternalUrl(selectedJob.careerUrl);
       return;
     }
     const detail = selectedJob.detail || '';
     if (detail.includes('Email resume to:')) {
-      window.open(`mailto:${detail.replace('Email resume to:', '').trim()}`, '_blank');
+      openSafeExternalUrl(`mailto:${detail.replace('Email resume to:', '').trim()}`);
     } else if (detail.includes('Career Page:')) {
-      window.open(detail.replace('Career Page:', '').trim(), '_blank');
+      openSafeExternalUrl(detail.replace('Career Page:', '').trim());
     } else if (detail.includes('Career Link:')) {
-      window.open(detail.replace('Career Link:', '').trim(), '_blank');
+      openSafeExternalUrl(detail.replace('Career Link:', '').trim());
     } else if (selectedJob.url) {
-      window.open(selectedJob.url, '_blank');
+      openSafeExternalUrl(selectedJob.url);
     }
   };
 

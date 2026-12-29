@@ -230,7 +230,8 @@ public class DynamicAiClientFactory {
                 }
             }
         }
-        String err = lastEx != null ? lastEx.getMessage() : "Unknown AI error";
+        String rawErr = lastEx != null ? lastEx.getMessage() : "Unknown AI error";
+        String err = BotLogService.redactSecrets(rawErr);
         botLogService.error("AI", "AI Model call failed after retries: " + err);
         return "AI Service unavailable: " + err;
     }

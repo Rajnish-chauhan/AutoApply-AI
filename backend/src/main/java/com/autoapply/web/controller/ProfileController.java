@@ -67,7 +67,7 @@ public class ProfileController {
         updated.setLinkedinUrl(req.linkedinUrl());
         updated.setGithubUrl(req.githubUrl());
         updated.setPortfolioUrl(req.portfolioUrl());
-        updated.setResumePath(req.resumePath());
+        updated.setResumePath(validateResumePath(req.resumePath()));
         updated.setSkills(req.skills());
 
         if (req.qaVault() != null) {
@@ -100,12 +100,24 @@ public class ProfileController {
         }
 
         String safeName = Paths.get(original).getFileName().toString().replaceAll("[^a-zA-Z0-9._-]", "_");
-        if (safeName.isBlank()) {
+        if (safeName.isBlank() || safeName.startsWith("..")) {
             safeName = "resume.pdf";
         }
         Path target = uploadsDir.resolve(safeName).normalize();
+        if (!target.startsWith(uploadsDir)) {
+            throw new IllegalArgumentException("Invalid resume filename.");
+        }
 
         try {
+            byte[] header = new byte[5];
+            try (InputStream headIn = file.getInputStream()) {
+                int read = headIn.readNBytes(header, 0, 5);
+                String sig = new String(header, 0, read, java.nio.charset.StandardCharsets.US_ASCII);
+                if (!"%PDF-".equals(sig)) {
+                    throw new IllegalArgumentException("Uploaded file is not a valid PDF document.");
+                }
+            }
+
             Files.createDirectories(uploadsDir);
             try (InputStream in = file.getInputStream()) {
                 Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
@@ -127,6 +139,17 @@ public class ProfileController {
         } catch (Exception e) {
             throw new IllegalStateException("Failed to upload and parse resume: " + e.getMessage(), e);
         }
+    }
+
+    private String validateResumePath(String rawPath) {
+        if (rawPath == null || rawPath.isBlank()) {
+            return "";
+        }
+        Path p = Paths.get(rawPath.trim()).toAbsolutePath().normalize();
+        if (!p.toString().toLowerCase().endsWith(".pdf")) {
+            throw new IllegalArgumentException("Resume path must reference a valid PDF file.");
+        }
+        return p.toString();
     }
 
     private String blankDefault(String val, String def) {

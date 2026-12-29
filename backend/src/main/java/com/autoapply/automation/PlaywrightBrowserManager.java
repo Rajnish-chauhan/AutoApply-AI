@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Manages persistent Microsoft Edge / Chromium Playwright contexts,
@@ -61,7 +62,59 @@ public class PlaywrightBrowserManager {
             opts.setExecutablePath(edgePath);
         }
 
-        return playwright.chromium().launchPersistentContext(browserProfileDir, opts);
+        BrowserContext ctx = playwright.chromium().launchPersistentContext(browserProfileDir, opts);
+        try {
+            ctx.addInitScript(
+                    "Object.defineProperty(navigator, 'webdriver', { get: () => undefined });" +
+                            "window.chrome = window.chrome || { runtime: {} };"
+            );
+        } catch (Exception ignored) {
+        }
+        return ctx;
+    }
+
+    public boolean isRealBrowserPage(Page page) {
+        if (page == null || page.isClosed()) {
+            return false;
+        }
+        try {
+            return page.context() != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public void humanReadAndScroll(Page page) {
+        if (!isRealBrowserPage(page)) {
+            return;
+        }
+        try {
+            int steps = ThreadLocalRandom.current().nextInt(1, 3);
+            for (int i = 0; i < steps; i++) {
+                if (page.isClosed() || !stateHolder.isBotRunning()) {
+                    return;
+                }
+                int deltaY = ThreadLocalRandom.current().nextInt(180, 380);
+                page.evaluate("dy => window.scrollBy({ top: dy, behavior: 'smooth' })", deltaY);
+                Thread.sleep(ThreadLocalRandom.current().nextInt(900, 1700));
+            }
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+        } catch (Exception ignored) {
+        }
+    }
+
+    public void humanMicroPause(Page page, int minMs, int maxMs) {
+        if (!isRealBrowserPage(page)) {
+            return;
+        }
+        try {
+            int lo = Math.max(50, minMs);
+            int hi = Math.max(lo + 1, maxMs);
+            Thread.sleep(ThreadLocalRandom.current().nextInt(lo, hi));
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     public Path resolveEdgeExecutablePath() {
